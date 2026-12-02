@@ -43,6 +43,7 @@
 #define HUD_MOVE 116     // ... move down this far, and so do the race messages
 #define HUD_LEFT ppu->hudLeft    // widescreen: parts of the HUD centred left of this move left ...
 #define HUD_RIGHT ppu->hudRight  // ... and from this one on, right (64 and 160; Top Gear 3000 100, 152)
+#define HUD_NEAR 8       // a small part this close under or over a side part, within its width, goes with it
 #define HUD_GAP 6        // HUD pixels this close together are one part (a word, the map)
 #define HUD_PARTS 4096
 
@@ -374,6 +375,25 @@ static void layoutHud(Ppu* ppu, PpuFullView* f, int first, int last, int m, bool
     if(cx < HUD_LEFT && dy[p] == HUD_MOVE && q->y0 - f->off < lowLeft) lowLeft = q->y0 - f->off;
   }
   if(map >= 0 && lowLeft < SCREEN_LINES && !ppu->hudMapTop) dy[map] = (int16_t) (lowLeft + HUD_MOVE - 6 - (part[map].y1 - f->off));
+  if(m != 0) {
+    // A small piece of HUD art that lies under (or over) a side part, within its width and a
+    // few lines from it, goes with it: Top Gear 2's "MPH" under the speedometer joins it only
+    // through the gear bar below, and when that bar is short (after a bump) "MPH" would be on
+    // its own, centred just inside the middle, and stay there.
+    for(int p = 0; p < total; p++) {
+      if(!isRoot[p] || !hasBg[p] || dx[p] != 0) continue;
+      const HudBox* q = &part[p];
+      for(int o = 0; o < total; o++) {
+        if(!isRoot[o] || !hasBg[o] || dx[o] == 0) continue;
+        const HudBox* a = &part[o];
+        if(bgPart[p].x0 < bgPart[o].x0 || bgPart[p].x1 > bgPart[o].x1) continue;
+        if(q->y0 > a->y1 + HUD_NEAR || a->y0 > q->y1 + HUD_NEAR) continue;
+        dx[p] = dx[o];
+        dy[p] = dy[o];
+        break;
+      }
+    }
+  }
   if(full && ppu->hudSpeedBottom) {
     // The speedometer and timer (the right's top parts) go to the bottom right; the
     // position and fuel gauge move up to make room for them.
