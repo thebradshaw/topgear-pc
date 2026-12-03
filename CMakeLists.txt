@@ -238,6 +238,9 @@ if(TG_TEST_ROM)
     add_test(NAME race_loop_c COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/shift_compare.py
       --bin $<TARGET_FILE:tg_headless> --rom ${TG_TEST_ROM} --input ${CMAKE_SOURCE_DIR}/tests/inputs/race_2p.txt --frames 14000)
     set_tests_properties(race_loop_c PROPERTIES LABELS long TIMEOUT 3600)
+    # High frame rate in 2 players: player 2's view mustn't move with player 1's input.
+    add_test(NAME interp_2p_views COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/view_independence.py
+      --bin $<TARGET_FILE:tg_headless> --rom ${TG_TEST_ROM} --inputs ${CMAKE_SOURCE_DIR}/tests/inputs)
   endif()
   if(Python3_FOUND AND CA65 AND LD65)
     add_test(NAME disasm_roundtrip COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/check_disasm.py
