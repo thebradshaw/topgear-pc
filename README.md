@@ -44,15 +44,15 @@ The downloads above are always the latest release; older ones are on the [releas
 
 ## Status
 
-Phase 3. The races run in translated C: the race program, the per-frame update, the renderer, the cars, the sprites and the raster interrupts. The menus and a few routines still run as the original game on the embedded reference emulator ([LakeSnes](https://github.com/angelo-wf/LakeSnes), MIT), which also checks the C code call by call against the original.
+Version 2.0. All three games run as translated C: their races, menus and screens. Only the hardware handshakes (start-up, the sound program's upload, the interrupt entry points) and the SNES sound chip stay on the embedded reference emulator ([LakeSnes](https://github.com/angelo-wf/LakeSnes), MIT), which also checks the C code call by call against the original. For Top Gear 3000 it also runs the cartridge's DSP-4 chip, from your firmware file.
 
-The C races drop the original's slowdown and loading pauses: a race updates every three frames, the original's normal pace, and loads at once. Run `topgear.exe --original` to play the game's own code throughout, slowdown included.
+The C races drop the original's slowdown and loading pauses: a race updates every three frames, the original's normal pace, and loads at once. Run `topgear.exe --original` to play the game's own code throughout, slowdown included (the extras are off that way).
 
 ## Playing
 
 Open `topgear-launcher.exe`, choose your ROM, set the options and press Start. The launcher has a page for each game (Top Gear, Top Gear 2 and Top Gear 3000, which also needs the 8 KB DSP-4 chip firmware, `dsp4.bin`). Any of those files chosen or dropped on the window is recognised and goes to its game's page, and files sitting next to the launcher are found on their own. It works with a mouse, the keyboard or a gamepad (D-pad to choose, A to change, L/R to switch games, Start to play), remembers the files, and keeps the options in the same `settings.txt` as the game, so the options menu (Tab) in the game still changes them. Each page shows only the options that game supports.
 
-You can also skip the launcher: put `Top Gear (USA).sfc` next to `topgear.exe`, or drag the ROM onto `topgear.exe`.
+You can also skip the launcher: put `Top Gear (USA).sfc` next to `topgear.exe`, or drag a ROM onto `topgear.exe` (or give its path on the command line). For Top Gear 3000, put `dsp4.bin` next to the ROM or `topgear.exe`, or pass `--dsp <file>`.
 
 | Action | Keyboard | Gamepad |
 |---|---|---|
@@ -72,15 +72,15 @@ The first gamepad is player 1 and the second is player 2 (the options menu can s
 | F3 | Integer scaling |
 | F4 | Display filter: sharp pixels, sharp-bilinear (smooth edges without uneven pixels) or scanlines (also `--filter sharp-bilinear` or `--filter scanlines`) |
 | F5 | Reset |
-| F6 | Smooth motion: the race updates every frame instead of every third (off by default; also `--smooth`) |
+| F6 | Smooth motion: the race updates every frame instead of every third (every second frame in Top Gear 3000, whose own code can't go faster) (off by default; also `--smooth`) |
 | Shift+F6 | High frame rate: on a 120 Hz or faster display, extra pictures are drawn between the game's frames, so the road, cars and roadside objects move smoothly at the display's rate (the game itself still runs at 60 frames a second). Turns on smooth motion too. With VSync on it draws one picture per refresh; with VSync off, as many as it can. Top Gear only (off by default; also `--high-fps`) |
 | F8 | Controller rumble when your car hits something and when nitro fires (off by default; also `--rumble`) |
-| F9 | Full-screen view: in 1-player races your view fills the whole screen instead of sharing it with the computer's. The horizon stays low and the road flat, as in the original. Press F9 again for a tall road that fills more of the screen, and again to turn it off (off by default; also `--full-view`, `--tall-road`). The same road height is used by side by side. In the options menu (Tab) you can put the map at the top or bottom left, and the speedometer and timer at the top or bottom right (`--map-top`, `--speed-bottom`) |
+| F9 | Full-screen view (Top Gear; the sequels' 1-player view is already full screen): in 1-player races your view fills the whole screen instead of sharing it with the computer's. The horizon stays low and the road flat, as in the original. Press F9 again for a tall road that fills more of the screen, and again to turn it off (off by default; also `--full-view`, `--tall-road`). The same road height is used by side by side. In the options menu (Tab) you can put the map at the top or bottom left, and the speedometer and timer at the top or bottom right (`--map-top`, `--speed-bottom`) |
 | F10 | Widescreen: races are drawn as wide as the window (up to 21:9), with the road, scenery and roadside objects carrying on past the original edges and the HUD moved out to the sides; menus get black borders. In a window it also switches the window between 16:9 and 4:3 (off by default; also `--wide`) |
-| F12 | Side by side: in 2-player races with widescreen on, the two views sit next to each other, each the full height of the screen, instead of one above the other (off by default; also `--side-by-side`) |
-| Shift+F1 | Auto-save: the countries you have reached at each skill level are remembered, so you don't need passwords after restarting (off by default; also `--auto-save`). Kept in `progress.txt` in the settings folder |
+| F12 | Side by side (Top Gear and Top Gear 2): in 2-player races with widescreen on, the two views sit next to each other, each the full height of the screen, instead of one above the other (off by default; also `--side-by-side`) |
+| Shift+F1 | Auto-save (Top Gear and Top Gear 2; Top Gear 3000's cartridge saves the game itself): in Top Gear the countries you have reached at each skill level are remembered, and in Top Gear 2 your last password is, so you don't need passwords after restarting (off by default; also `--auto-save`). Kept in `progress.txt` and `password2.txt` in the settings folder |
 | Tab menu | Keep music whole (Top Gear 2): in the original, sound effects take over voices of the music, which drop out until their next note. This runs a second copy of the sound chip that plays only the music and mixes the effects in from the real one, so the music plays on under them (off by default; also `--keep-music`) |
-| F1 | Ghost car: in 1-player races, your best finished race on each course is replayed as a see-through car you can race against. Best races are saved as `ghosts.bin` in the settings folder (`%APPDATA%\topgear-pc\Top Gear`) as soon as you set one (off by default; also `--ghost`) |
+| F1 | Ghost car: in 1-player races, your best finished race on each course is replayed as a see-through car you can race against. Best races are saved as `ghosts.bin`, `ghosts2.bin` and `ghosts3.bin` (one for each game) in the settings folder (`%APPDATA%\topgear-pc\Top Gear`) as soon as you set one (off by default; also `--ghost`) |
 
 Your choices for these keys are remembered between sessions in `settings.txt` in the settings folder (`%APPDATA%\topgear-pc\Top Gear`).
 
@@ -95,7 +95,7 @@ Run with `--no-record` to turn this off. Sessions played with `--original` can b
 
 ## Disassembly
 
-`tools/disasm.py` turns your ROM into ca65 assembly, using the recorded coverage (`disasm/coverage.tgcov`) to tell code from data and to know the register widths each instruction ran with. Names and comments live in `disasm/symbols.txt`. The generated assembly comes from your ROM, so it stays local and is never committed. `tools/check_disasm.py` reassembles it and checks the ROM comes out byte-identical; with `TG_TEST_ROM` set this runs as the `disasm_roundtrip` test (needs Python 3 and cc65).
+`tools/disasm.py` turns your ROM into ca65 assembly, using the recorded coverage (`disasm/coverage.tgcov`, and `disasm/topgear2/` and `disasm/topgear3000/` for the sequels) to tell code from data and to know the register widths each instruction ran with. Names and comments live in `disasm/symbols.txt`. The generated assembly comes from your ROM, so it stays local and is never committed. `tools/check_disasm.py` reassembles it and checks the ROM comes out byte-identical; with `TG_TEST_ROM` set this runs as the `disasm_roundtrip` test (needs Python 3 and cc65).
 
 ## Building
 
@@ -117,10 +117,10 @@ cmake --build build-win
 
 ## Tests
 
-`ctest --test-dir build` runs the ROM-free tests. Pass your ROM to enable the ROM tests, including a two-minute attract-mode run whose RAM and picture hashes are pinned:
+`ctest --test-dir build` runs the ROM-free tests. Pass your ROMs (and Top Gear 3000's firmware) to enable the ROM tests: recorded races, menus and attract-mode runs whose RAM and picture hashes are pinned, played through the C code and checked against the original:
 
 ```
-cmake -S . -B build -DTG_TEST_ROM="C:/path/to/Top Gear (USA).sfc"
+cmake -S . -B build -DTG_TEST_ROM="C:/path/to/Top Gear (USA).sfc" -DTG2_TEST_ROM="C:/path/to/Top Gear 2 (USA).sfc" -DTG3_TEST_ROM="C:/path/to/Top Gear 3000 (USA).sfc" -DTG3_TEST_DSP="C:/path/to/dsp4.bin"
 ctest --test-dir build -C Release --output-on-failure
 ```
 
@@ -130,7 +130,10 @@ ctest --test-dir build -C Release --output-on-failure
 
 | Path | Contents |
 |---|---|
-| `src/game.c` | The game as the frontend sees it; translated C will land behind this interface |
+| `src/game.c` | The game as the frontend sees it |
+| `src/port/`, `src/port2/`, `src/port3/` | The translated C of Top Gear, Top Gear 2 and Top Gear 3000 |
+| `src/lockstep.c` | Runs the C code in place of the original's routines and checks it call by call |
+| `src/launcher.c` | The launcher |
 | `src/main.c` | SDL3 frontend: window, fullscreen, scaling, input, audio |
 | `src/rom.c` | Loads and verifies your ROM |
 | `third_party/lakesnes` | Reference emulator (MIT, see its LICENSE.txt) |
