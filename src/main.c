@@ -719,12 +719,29 @@ static void runFrame(int samples) {
 
   uploadPicture();
 
+  if(!app.audio) return;
+  // Keep about three frames of sound queued. The game's clock and the sound card's never
+  // quite agree, so rather than let the queue run dry (gaps) or drop a frame when it gets
+  // long (a jump), each frame's sound is made up to 0.5% longer or shorter: too little to
+  // hear. A queue that ran dry (after a stall, or the options menu) is first topped up with
+  // silence, so it doesn't run dry again straight away.
   static int16_t buffer[2048 * 2];
-  tg_game_get_samples(app.game, buffer, samples);
-  // Keep at most ~6 frames queued so latency can't build up.
-  if(SDL_GetAudioStreamQueued(app.audio) < 6 * 800 * 4) {
-    SDL_PutAudioStreamData(app.audio, buffer, samples * 4);
+  const int target = 3 * 800;
+  int queued = SDL_GetAudioStreamQueued(app.audio) / 4;
+  if(queued < 0) queued = 0;
+  if(queued < 400) {
+    static const int16_t silence[2048 * 2];
+    SDL_PutAudioStreamData(app.audio, silence, (target - 800 - queued) * 4);
+    queued = target - 800;
   }
+  if(queued > 8 * 800) return;  // far behind (the sound card stopped?): don't add more
+  int nudge = (target - queued) / 32;
+  int most = samples / 200 + 1;
+  if(nudge > most) nudge = most;
+  if(nudge < -most) nudge = -most;
+  samples += nudge;
+  tg_game_get_samples(app.game, buffer, samples);
+  SDL_PutAudioStreamData(app.audio, buffer, samples * 4);
 }
 
 

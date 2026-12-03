@@ -203,8 +203,10 @@ void dsp_cycle(Dsp* dsp) {
     dsp->sampleOutR = 0;
   }
   // put final sample in the samplebuffer
-  dsp->sampleBuffer[(dsp->sampleOffset & 0x3ff) * 2] = dsp->sampleOutL;
-  dsp->sampleBuffer[(dsp->sampleOffset++ & 0x3ff) * 2 + 1] = dsp->sampleOutR;
+  // (indexed by sampleCount, which dsp_getSamples reads by and a reset doesn't restart)
+  dsp->sampleBuffer[(dsp->sampleCount & 0xfff) * 2] = dsp->sampleOutL;
+  dsp->sampleBuffer[(dsp->sampleCount & 0xfff) * 2 + 1] = dsp->sampleOutR;
+  dsp->sampleOffset++;
   dsp->sampleCount++;
 }
 
@@ -628,14 +630,38 @@ void dsp_write(Dsp* dsp, uint8_t adr, uint8_t val) {
   dsp->ram[adr] = val;
 }
 
+// Top Gear port: the original took the last 534 samples made, whatever the frame made. The
+// C port ends some frames a little earlier or later in the sound chip's time (521 or 547
+// samples in a race), so parts were heard twice or skipped: choppy sound. Now the samples
+// are read in order, as a stream: each frame takes about one frame's worth, a little more
+// or less to stay a short, steady distance behind the newest sample, with the in-between
+// values interpolated.
+#define DSP_READ_BEHIND 160.0 // samples kept in hand for frames that end early
 void dsp_getSamples(Dsp* dsp, int16_t* sampleData, int samplesPerFrame) {
-  // resample from 534 / 641 samples per frame to wanted value
-  float wantedSamples = (dsp->apu->snes->palTiming ? 641.0 : 534.0);
-  double adder = wantedSamples / samplesPerFrame;
-  double location = dsp->sampleOffset - wantedSamples;
-  for(int i = 0; i < samplesPerFrame; i++) {
-    sampleData[i * 2] = dsp->sampleBuffer[(((int) location) & 0x3ff) * 2];
-    sampleData[i * 2 + 1] = dsp->sampleBuffer[(((int) location) & 0x3ff) * 2 + 1];
-    location += adder;
+  double perFrame = dsp->apu->snes->palTiming ? 641.0 : 534.0;
+  double newest = dsp->sampleCount - 1;
+  double have = newest - dsp->readPos;
+  // After a reset, a pause in reading or a long stall, start again just behind the newest.
+  if(dsp->sampleCount - dsp->readAt > 0x800 || have < perFrame * 0.5 || have > 0xc00) {
+    dsp->readPos = newest - perFrame - DSP_READ_BEHIND;
+    have = perFrame + DSP_READ_BEHIND;
   }
+  dsp->readAt = dsp->sampleCount;
+  // Take a frame's worth, plus a sixteenth of how far the distance is off (at most 2%).
+  double take = perFrame + (have - perFrame - DSP_READ_BEHIND) / 16.0;
+  if(take < perFrame * 0.98) take = perFrame * 0.98;
+  if(take > perFrame * 1.02) take = perFrame * 1.02;
+  if(take > have) take = have;
+  double step = take / samplesPerFrame;
+  double pos = dsp->readPos;
+  for(int i = 0; i < samplesPerFrame; i++) {
+    uint32_t at = (uint32_t) pos;
+    double f = pos - at;
+    const int16_t* a = &dsp->sampleBuffer[(at & 0xfff) * 2];
+    const int16_t* b = &dsp->sampleBuffer[((at + 1) & 0xfff) * 2];
+    sampleData[i * 2] = (int16_t) (a[0] + (b[0] - a[0]) * f);
+    sampleData[i * 2 + 1] = (int16_t) (a[1] + (b[1] - a[1]) * f);
+    pos += step;
+  }
+  dsp->readPos += take;
 }
