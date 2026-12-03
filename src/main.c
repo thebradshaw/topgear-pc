@@ -77,6 +77,8 @@ static struct {
   bool recordedFullView;
   bool tallRoad;  // full view with the road twice as tall, filling the screen (F9 again, --tall-road)
   bool recordedTallRoad;
+  bool rivalView;  // full view keeping the computer rival's view in the bottom quarter (F9, --rival-view)
+  bool recordedRivalView;
   bool mapTop;  // full view: the map at the top left instead of above the gear
   bool speedBottom;  // full view: the speedometer and timer at the bottom right
   bool wide;  // enhancement: races drawn as wide as the window (F10, --wide)
@@ -285,7 +287,7 @@ typedef struct {
 static const Setting kSettings[] = {
   {"fullscreen", &app.fullscreen}, {"integer_scale", &app.integerScale}, {"rumble", &app.rumble}, {"keep_music", &app.keepMusic},
   {"smooth", &app.smooth}, {"full_view", &app.fullView},
-  {"tall_road", &app.tallRoad}, {"map_top", &app.mapTop}, {"speed_bottom", &app.speedBottom}, {"wide", &app.wide}, {"side_by_side", &app.sideBySide},
+  {"tall_road", &app.tallRoad}, {"rival_view", &app.rivalView}, {"map_top", &app.mapTop}, {"speed_bottom", &app.speedBottom}, {"wide", &app.wide}, {"side_by_side", &app.sideBySide},
   {"ghost", &app.ghost}, {"auto_save", &app.autoSave}, {"high_fps", &app.highFps}, {"tv_colour", &app.tvColour},
   {"vsync", &app.vsync},
 };
@@ -365,7 +367,7 @@ static void updateTitle(void) {
   snprintf(title, sizeof(title), "%s  |  %s, %s%s%s%s%s", tg_games[app.gameId].name, aspectNames[app.aspect], filterNames[app.filter],
            app.integerScale ? ", integer scale" : "",
            app.smooth && app.smoothOk ? ", smooth motion" : "",
-           app.fullView && !app.plain ? (app.tallRoad ? ", full-screen view (tall road)" : ", full-screen view") : "", app.rumble ? ", rumble" : "");
+           app.fullView && !app.plain ? (app.rivalView ? ", full-screen view with rival" : app.tallRoad ? ", full-screen view (tall road)" : ", full-screen view") : "", app.rumble ? ", rumble" : "");
   if(app.wide && app.wideOk) SDL_strlcat(title, ", widescreen", sizeof(title));
   if(app.sideBySide && app.extrasOk) SDL_strlcat(title, ", side by side", sizeof(title));
   if(app.ghost && app.ghostOk) SDL_strlcat(title, ", ghost car", sizeof(title));
@@ -616,6 +618,7 @@ static void runFrame(int samples) {
     if(app.replay.smooth != app.smooth) { app.smooth = app.replay.smooth; updateTitle(); }
     if(app.replay.fullview != app.fullView) { app.fullView = app.replay.fullview; updateTitle(); }
     if(app.replay.tallRoad != app.tallRoad) { app.tallRoad = app.replay.tallRoad; updateTitle(); }
+    if(app.replay.rivalView != app.rivalView) { app.rivalView = app.replay.rivalView; updateTitle(); }
     if((app.replay.wide > 0) != app.wide) { app.wide = app.replay.wide > 0; updateTitle(); }
     if(app.replay.sideBySide != app.sideBySide) { app.sideBySide = app.replay.sideBySide; updateTitle(); }
     if(app.replay.ghost != app.ghost) { app.ghost = app.replay.ghost; updateTitle(); }
@@ -627,6 +630,7 @@ static void runFrame(int samples) {
   if(app.gameId == TG_GAME_TOPGEAR) {
     if(app.fullView != tg_port_full_view) tg_game_set_full_view(app.game, app.fullView);
     tg_game_set_tall_road(app.game, app.tallRoad);
+    tg_game_set_rival_view(app.game, app.rivalView);
     tg_game_set_hud_layout(app.game, app.mapTop, app.speedBottom);
     if(margin != tg_port_wide_margin) tg_game_set_wide(app.game, margin);
     if(app.sideBySide != tg_port_side_by_side) tg_game_set_side_by_side(app.game, app.sideBySide);
@@ -653,6 +657,10 @@ static void runFrame(int samples) {
     if(app.tallRoad != app.recordedTallRoad) {
       fprintf(app.record, "%u tallroad %s\n", app.frame, app.tallRoad ? "on" : "off");
       app.recordedTallRoad = app.tallRoad;
+    }
+    if(app.rivalView != app.recordedRivalView) {
+      fprintf(app.record, "%u rivalview %s\n", app.frame, app.rivalView ? "on" : "off");
+      app.recordedRivalView = app.rivalView;
     }
     if(margin != app.recordedWide) {
       fprintf(app.record, "%u wide %d\n", app.frame, margin);
@@ -763,11 +771,16 @@ static void setWide(bool on) {
   updateTitle();
 }
 
-// Off, then full view with the original's low horizon, then with a tall road.
+// Off, then full view with the original's low horizon, then with a tall road, then with
+// the rival's view kept in the bottom quarter.
 static void stepFullView(void) {
   if(!app.fullView) app.fullView = true;
+  else if(app.rivalView) app.fullView = app.tallRoad = app.rivalView = false;
   else if(!app.tallRoad) app.tallRoad = true;
-  else app.fullView = app.tallRoad = false;
+  else {
+    app.tallRoad = false;
+    app.rivalView = true;
+  }
   updateTitle();
 }
 
@@ -842,7 +855,7 @@ static void menuItemText(int i, char* out, size_t size) {
     case MI_INTEGER: snprintf(out, size, "Integer scaling    %s", onOff(app.integerScale)); break;
     case MI_FULLSCREEN: snprintf(out, size, "Fullscreen         %s", onOff(app.fullscreen)); break;
     case MI_WIDE: snprintf(out, size, "Widescreen         %s", onOff(app.wide)); break;
-    case MI_FULLVIEW: snprintf(out, size, "Full-screen view   %s", !app.fullView ? "off" : app.tallRoad ? "on, tall road" : "on"); break;
+    case MI_FULLVIEW: snprintf(out, size, "Full-screen view   %s", !app.fullView ? "off" : app.rivalView ? "on, with rival" : app.tallRoad ? "on, tall road" : "on"); break;
     case MI_MAPPOS: snprintf(out, size, "  Map              %s", app.mapTop ? "top" : "bottom"); break;
     case MI_SPEEDPOS: snprintf(out, size, "  Speed and time   %s", app.speedBottom ? "bottom" : "top"); break;
     case MI_SIDE: snprintf(out, size, "2P side by side    %s", onOff(app.sideBySide)); break;
@@ -1054,6 +1067,7 @@ int main(int argc, char** argv) {
     else if(strcmp(argv[i], "--smooth-scaling") == 0) {}  // removed; still accepted
     else if(strcmp(argv[i], "--full-view") == 0) app.fullView = true;
     else if(strcmp(argv[i], "--tall-road") == 0) app.tallRoad = true;
+    else if(strcmp(argv[i], "--rival-view") == 0) app.rivalView = true;
     else if(strcmp(argv[i], "--map-top") == 0) app.mapTop = true;
     else if(strcmp(argv[i], "--speed-bottom") == 0) app.speedBottom = true;
     else if(strcmp(argv[i], "--wide") == 0) app.wide = true;
@@ -1199,11 +1213,7 @@ int main(int argc, char** argv) {
             }
             if(e.key.key == SDLK_F8) { app.rumble = !app.rumble; updateTitle(); break; }
             if(e.key.key == SDLK_F9 && !app.replaying) {
-              // Off, then full view with the original's low horizon, then with a tall road.
-              if(!app.fullView) app.fullView = true;
-              else if(!app.tallRoad) app.tallRoad = true;
-              else app.fullView = app.tallRoad = false;
-              updateTitle();
+              stepFullView();
               break;
             }
             if(e.key.key == SDLK_F12 && !app.replaying) { app.sideBySide = !app.sideBySide; updateTitle(); break; }

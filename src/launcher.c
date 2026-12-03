@@ -48,7 +48,7 @@ typedef struct {
   const char* label;
   const char* key;  // name in settings.txt
   OptKind kind;
-  const char* choices[3];
+  const char* choices[4];
   int count;
   const char* help;
   const char* hotkey;
@@ -77,8 +77,8 @@ static const Option kOptions[O_COUNT] = {
    "Races fill a wide screen: the road and scenery carry on past the original edges.", "F10"},
   {NULL, "2P side by side", "side_by_side", OPT_BOOL, {"Off", "On"}, 2,
    "With widescreen on, the two players' views sit side by side, each the full height of the screen.", "F12"},
-  {"Full-screen view", "1P full view", "full_view", OPT_FULLVIEW, {"Off", "On", "Tall road"}, 3,
-   "In 1-player races your view fills the whole screen instead of sharing it with the computer's. Tall road makes the road fill more of it.", "F9"},
+  {"Full-screen view", "1P full view", "full_view", OPT_FULLVIEW, {"Off", "On", "Tall road", "With rival"}, 4,
+   "Your 1-player view fills the screen instead of sharing it with the computer's. Tall road: more road. With rival: your rival stays in the bottom quarter.", "F9"},
   {NULL, "Map", "map_top", OPT_CHOICE, {"Bottom", "Top"}, 2,
    "Where the course map sits in full view: bottom left, or top left.", "Tab menu"},
   {NULL, "Speed and time", "speed_bottom", OPT_CHOICE, {"Top", "Bottom"}, 2,
@@ -169,7 +169,7 @@ static void loadSettings(void) {
   L.value[O_VSYNC] = 1;  // on unless turned off
   char* text = SDL_LoadFile(L.settingsPath, NULL);
   if(text == NULL) return;
-  bool tall = false;
+  bool tall = false, rival = false;
   size_t used = 0;
   for(char* line = text; line && *line; ) {
     char* next = strchr(line, '\n');
@@ -180,11 +180,13 @@ static void loadSettings(void) {
       int i = optionIndex(name);
       if(i >= 0) L.value[i] = v < 0 ? 0 : v >= kOptions[i].count ? kOptions[i].count - 1 : v;
       else if(strcmp(name, "tall_road") == 0) tall = v != 0;
+      else if(strcmp(name, "rival_view") == 0) rival = v != 0;
       else if(used + strlen(line) + 2 < sizeof(L.extra)) used += (size_t) snprintf(L.extra + used, sizeof(L.extra) - used, "%s\n", line);
     }
     line = next;
   }
   if(L.value[O_FULLVIEW] && tall) L.value[O_FULLVIEW] = 2;
+  if(L.value[O_FULLVIEW] && rival) L.value[O_FULLVIEW] = 3;
   SDL_free(text);
 }
 
@@ -193,7 +195,7 @@ static void saveSettings(void) {
   FILE* f = fopen(L.settingsPath, "w");
   if(f == NULL) return;
   for(int i = 0; i < O_COUNT; i++) {
-    if(i == O_FULLVIEW) fprintf(f, "full_view %d\ntall_road %d\n", L.value[i] != 0, L.value[i] == 2);
+    if(i == O_FULLVIEW) fprintf(f, "full_view %d\ntall_road %d\nrival_view %d\n", L.value[i] != 0, L.value[i] == 2, L.value[i] == 3);
     else fprintf(f, "%s %d\n", kOptions[i].key, L.value[i]);
   }
   fputs(L.extra, f);

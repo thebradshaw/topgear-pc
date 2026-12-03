@@ -172,6 +172,7 @@ struct Ppu {
   bool hudMapTop;              // full view: the map stays at the top left
   bool hudStay;                // full view: the HUD keeps its rows (Top Gear 2 draws it over the view)
   bool hudSpeedBottom;         // full view: the speedometer and timer go to the bottom right
+  bool rivalView;             // full view: the computer rival's view stays, in the bottom quarter
   float roadScale;            // full view: how much taller the road is drawn (0: 1.3, horizon low as in the original)
   int wideMargin;             // widescreen: extra pixels on each side (0: off)
   uint32_t* wideBuffer;       // the wide picture, XRGB, (256 + 2 * wideMargin) x 224

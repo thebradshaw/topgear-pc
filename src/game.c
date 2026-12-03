@@ -194,6 +194,7 @@ void tg_game_set_interp(TgGame* game, bool on) {
 bool tg_game_interp(TgGame* game, float t) { return ppu_interpCompose(game->snes->ppu, t); }
 
 void tg_game_set_tall_road(TgGame* game, bool on) { game->snes->ppu->roadScale = on ? 2.0f : 0; }
+void tg_game_set_rival_view(TgGame* game, bool on) { game->snes->ppu->rivalView = on; }
 void tg_game_set_hud_layout(TgGame* game, bool mapTop, bool speedBottom) {
   game->snes->ppu->hudMapTop = mapTop;
   game->snes->ppu->hudSpeedBottom = speedBottom;
