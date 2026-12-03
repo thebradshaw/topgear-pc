@@ -24,10 +24,15 @@ The downloads above are always the latest release; older ones are on the [releas
 
 | | |
 |---|---|
-| ![The game in a window on Windows, widescreen and full view on](docs/screenshots/window.png) | ![The launcher: pick your ROM and the options, then Start](docs/screenshots/launcher.png) |
+| ![The game in a window on Windows, widescreen and full view on](docs/screenshots/window.png) | ![The launcher: a page for each game, its files and options, then Start](docs/screenshots/launcher.png) |
 | Widescreen and full view, in a window | The launcher |
 
 ![Widescreen on the open road](docs/screenshots/road-widescreen.png)
+
+| | |
+|---|---|
+| ![Top Gear 2 in widescreen](docs/screenshots/topgear2-widescreen.png) | ![Top Gear 3000 in widescreen, at the start](docs/screenshots/topgear3000-widescreen.png) |
+| Top Gear 2, widescreen | Top Gear 3000, widescreen |
 
 <p align="center"><a href="https://buymeacoffee.com/chrisbradshaw"><img alt="Buy me a coffee" src="docs/coffee.svg" width="400"></a></p>
 
