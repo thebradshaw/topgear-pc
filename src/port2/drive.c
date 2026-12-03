@@ -1433,6 +1433,7 @@ drag_done:
       uint32_t s = (uint32_t) z(0x90) + z(0xDE);
       zs(0x90, (uint16_t) s);
       uint16_t h = (uint16_t) (z(0x92) + ram16(DPB + 0xE0) + (s >> 16));
+      if(tg_port_infinite_fuel && lt(h, z(0x92))) continue;  // infinite fuel: never goes down
       zs(0x92, neg(h) ? 0 : h);
     }
   }

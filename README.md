@@ -74,6 +74,7 @@ The first gamepad is player 1 and the second is player 2 (the options menu can s
 | F12 | Side by side: in 2-player races with widescreen on, the two views sit next to each other, each the full height of the screen, instead of one above the other (off by default; also `--side-by-side`) |
 | Shift+F1 | Auto-save: the countries you have reached at each skill level are remembered, so you don't need passwords after restarting (off by default; also `--auto-save`). Kept in `progress.txt` in the settings folder |
 | Tab menu | Keep music whole (Top Gear 2): in the original, sound effects take over voices of the music, which drop out until their next note. This runs a second copy of the sound chip that plays only the music and mixes the effects in from the real one, so the music plays on under them (off by default; also `--keep-music`) |
+| Tab menu | Infinite fuel (cheat, all three games): your car never uses fuel, so you never have to stop in the pits. The tank stays as full as it started, and computer cars use fuel as usual. Not available with `--original` (off by default; also `--infinite-fuel`) |
 | F1 | Ghost car: in 1-player races, your best finished race on each course is replayed as a see-through car you can race against. Best races are saved as `ghosts.bin` in the settings folder (`%APPDATA%\topgear-pc\Top Gear`) as soon as you set one (off by default; also `--ghost`) |
 
 Your choices for these keys are remembered between sessions in `settings.txt` in the settings folder (`%APPDATA%\topgear-pc\Top Gear`).

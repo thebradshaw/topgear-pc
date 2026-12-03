@@ -32,6 +32,7 @@ static void dp16_set(TgRegs* r, uint16_t o, uint16_t v) { ram16_set((uint16_t) (
 static void dp8_set(TgRegs* r, uint16_t o, uint8_t v) { g_ram[(uint16_t) (r->d + o)] = v; }
 
 int tg_port_race_frames = 3;
+bool tg_port_infinite_fuel;
 
 // Routines in other banks, whose calls to original code are in their bank.
 static void in_bank(uint8_t bank, void (*fn)(TgRegs*), TgRegs* r) {

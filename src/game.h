@@ -99,6 +99,10 @@ void tg_game_dump_ppu(TgGame* game, const char* path);
 // Prints what the translated routines did; returns the number of mismatches found.
 int tg_game_port_report(TgGame* game, FILE* f);
 
+// Infinite fuel (a cheat, off by default, all three games): the players' cars never use
+// fuel; the tank keeps what it held. Only the C port's race code has it (not --original).
+void tg_game_set_infinite_fuel(TgGame* game, bool on);
+
 const uint8_t* tg_game_wram(const TgGame* game);  // 128 KiB
 // Top Gear 2 only: keeps the music playing under the sound effects (a second, music-only
 // copy of the sound chip). Returns whether it is on.
