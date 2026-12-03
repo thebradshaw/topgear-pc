@@ -80,9 +80,19 @@ The first gamepad is player 1 and the second is player 2 (the options menu can s
 | F12 | Side by side (Top Gear and Top Gear 2): in 2-player races with widescreen on, the two views sit next to each other, each the full height of the screen, instead of one above the other (off by default; also `--side-by-side`) |
 | Shift+F1 | Auto-save (Top Gear and Top Gear 2; Top Gear 3000's cartridge saves the game itself): in Top Gear the countries you have reached at each skill level are remembered, and in Top Gear 2 your last password is, so you don't need passwords after restarting (off by default; also `--auto-save`). Kept in `progress.txt` and `password2.txt` in the settings folder |
 | Tab menu | Keep music whole (Top Gear 2): in the original, sound effects take over voices of the music, which drop out until their next note. This runs a second copy of the sound chip that plays only the music and mixes the effects in from the real one, so the music plays on under them (off by default; also `--keep-music`) |
+| Tab menu | Racing wheel (experimental, all three games): a Logitech G29 through DirectInput, or a similar wheel, drives player 1. See below (off by default; also `--wheel`) |
 | F1 | Ghost car: in 1-player races, your best finished race on each course is replayed as a see-through car you can race against. Best races are saved as `ghosts.bin`, `ghosts2.bin` and `ghosts3.bin` (one for each game) in the settings folder (`%APPDATA%\topgear-pc\Top Gear`) as soon as you set one (off by default; also `--ghost`) |
 
 Your choices for these keys are remembered between sessions in `settings.txt` in the settings folder (`%APPDATA%\topgear-pc\Top Gear`).
+
+### Racing wheel (experimental)
+
+Turn on *Racing wheel* in the launcher (or the Tab menu) to play with a Logitech G29 (DirectInput) or a similar wheel. It is written to work with a G29 but **has not been tried on a real wheel yet**, so expect rough edges and please report how it goes.
+
+- The SNES games only know buttons, so the wheel presses LEFT or RIGHT for a share of the time that grows with how far you turn it (full lock holds it down). The pedals hold the game's accelerate and brake buttons once pressed past a point, the paddles change gear (Top Gear 3000: choose the item) and R2 or L2 fire the nitro (Top Gear 3000: use the item). These follow whatever control type you choose in the game.
+- The wheel's D-pad, cross (B), circle (A), square (Y), triangle (X), Share (Select) and Options (Start) work as SNES buttons, so you can get through the menus without the keyboard. The PS button opens the options menu.
+- *Racing wheel set-up* in the Tab menu shows what the wheel reads and finds the steering axis, each pedal and the buttons for you: choose one and turn, press or push it. It also sets how far the wheel turns for full lock, the dead zone, how far the pedals go down before they count and the strength of the centring spring (the G29 has no spring of its own when a game uses force feedback; the spring and rumble need Logitech G HUB installed). Rumble (F8) knocks the wheel too.
+- The set-up is kept in `wheel.txt` next to `topgear.exe`; delete it to get the defaults back. Combined pedals (one axis for both) work once the set-up page has found them.
 
 ## Recordings
 
@@ -135,6 +145,7 @@ ctest --test-dir build -C Release --output-on-failure
 | `src/lockstep.c` | Runs the C code in place of the original's routines and checks it call by call |
 | `src/launcher.c` | The launcher |
 | `src/main.c` | SDL3 frontend: window, fullscreen, scaling, input, audio |
+| `src/wheel.c` | Racing wheel (experimental): steering, pedals and paddles into each game's buttons |
 | `src/rom.c` | Loads and verifies your ROM |
 | `third_party/lakesnes` | Reference emulator (MIT, see its LICENSE.txt) |
 | `src/coverage.c` | Execution and data coverage of the original ROM |

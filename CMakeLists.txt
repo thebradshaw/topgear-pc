@@ -113,6 +113,7 @@ add_library(tgcore STATIC
   src/port/waits.c
   src/rom.c
   src/sha256.c
+  src/wheel.c
 )
 target_include_directories(tgcore PUBLIC src)
 target_link_libraries(tgcore PUBLIC lakesnes)

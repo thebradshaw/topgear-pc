@@ -16,6 +16,7 @@
 #include "port/port.h"
 #include "rom.h"
 #include "sha256.h"
+#include "wheel.h"
 
 #define SNES_W 256
 #define SNES_H 224
@@ -42,6 +43,16 @@ static struct {
   AspectMode aspect;
   FilterMode filter;
   bool rumble;  // controller rumble in races (F8, --rumble)
+  // Racing wheel (experimental, --wheel): a Logitech G29 or similar through DirectInput,
+  // read as a joystick (it isn't a gamepad) and turned into player 1's buttons by src/wheel.c.
+  bool wheelOn;
+  SDL_Joystick* wheel;
+  SDL_Haptic* wheelHaptic;
+  int wheelSpring;  // the centring spring effect, or -1
+  bool wheelRumble;  // the haptic device can rumble
+  TgWheelConfig wheelCfg;
+  TgWheelState wheelState;
+  char wheelPath[2048];  // wheel.txt next to topgear.exe
   bool keepMusic;  // Top Gear 2: the music plays on under the sound effects (--keep-music)
   bool keepMusicOk;  // ...and it's this game
   bool tvColour;  // colours as a TV showed them (a CRT's deeper gamma, a little more saturation) rather than exact
@@ -258,7 +269,10 @@ static uint16_t padButtons(SDL_Gamepad* pad) {
   return b;
 }
 
+static bool isWheel(SDL_JoystickID id);
+
 static void openPad(SDL_JoystickID id) {
+  if(app.wheelOn && isWheel(id)) return;  // the wheel is read on its own (src/wheel.c)
   for(int i = 0; i < 2; i++) {
     if(app.pads[i] == NULL) {
       app.pads[i] = SDL_OpenGamepad(id);
@@ -276,6 +290,175 @@ static void closePad(SDL_JoystickID id) {
   }
 }
 
+// --- Racing wheel (experimental) ------------------------------------------------------
+
+// Wheels SDL knows (by type, or Logitech's wheel product numbers), or a name that says so.
+static bool isWheel(SDL_JoystickID id) {
+  if(SDL_GetJoystickTypeForID(id) == SDL_JOYSTICK_TYPE_WHEEL) return true;
+  static const Uint16 kLogitech[] = {0xC24F, 0xC260, 0xC262, 0xC266, 0xC267, 0xC26D, 0xC26E, 0xC294, 0xC298, 0xC299, 0xC29A, 0xC29B, 0xCA03};
+  if(SDL_GetJoystickVendorForID(id) == 0x046D) {
+    Uint16 product = SDL_GetJoystickProductForID(id);
+    for(size_t i = 0; i < SDL_arraysize(kLogitech); i++) if(product == kLogitech[i]) return true;
+  }
+  const char* name = SDL_GetJoystickNameForID(id);
+  return name && (SDL_strcasestr(name, "wheel") || SDL_strcasestr(name, "G29") || SDL_strcasestr(name, "G920") || SDL_strcasestr(name, "G923"));
+}
+
+static void saveWheelConfig(void) {
+  if(!app.wheelPath[0]) return;
+  int n = tg_wheel_write_config(&app.wheelCfg, NULL, 0);
+  char* text = SDL_malloc((size_t) n + 1);
+  if(text == NULL) return;
+  tg_wheel_write_config(&app.wheelCfg, text, n + 1);
+  SDL_SaveFile(app.wheelPath, text, (size_t) n);
+  SDL_free(text);
+}
+
+static void loadWheelConfig(void) {
+  tg_wheel_default_config(&app.wheelCfg);
+  const char* base = SDL_GetBasePath();
+  snprintf(app.wheelPath, sizeof(app.wheelPath), "%swheel.txt", base ? base : "");
+  char* text = SDL_LoadFile(app.wheelPath, NULL);
+  if(text) {
+    tg_wheel_parse_config(&app.wheelCfg, text);
+    SDL_free(text);
+  }
+}
+
+// The centring spring: G29s have none of their own, so without it the wheel hangs loose.
+static void setWheelSpring(void) {
+  if(app.wheelHaptic == NULL) return;
+  if(app.wheelSpring >= 0) {
+    SDL_DestroyHapticEffect(app.wheelHaptic, app.wheelSpring);
+    app.wheelSpring = -1;
+  }
+  int pct = app.wheelCfg.spring;
+  Uint32 features = SDL_GetHapticFeatures(app.wheelHaptic);
+  if(features & SDL_HAPTIC_AUTOCENTER) SDL_SetHapticAutocenter(app.wheelHaptic, 0);
+  if(pct <= 0) return;
+  if(features & SDL_HAPTIC_SPRING) {
+    SDL_HapticEffect e;
+    SDL_zero(e);
+    e.type = SDL_HAPTIC_SPRING;
+    e.condition.direction.type = SDL_HAPTIC_CARTESIAN;
+    e.condition.direction.dir[0] = 1;
+    e.condition.length = SDL_HAPTIC_INFINITY;
+    for(int i = 0; i < 3; i++) {
+      e.condition.right_sat[i] = e.condition.left_sat[i] = (Uint16) (0xFFFF * pct / 100);
+      e.condition.right_coeff[i] = e.condition.left_coeff[i] = (Sint16) (0x7FFF * pct / 100);
+    }
+    app.wheelSpring = SDL_CreateHapticEffect(app.wheelHaptic, &e);
+    if(app.wheelSpring >= 0) SDL_RunHapticEffect(app.wheelHaptic, app.wheelSpring, 1);
+  } else if(features & SDL_HAPTIC_AUTOCENTER) {
+    SDL_SetHapticAutocenter(app.wheelHaptic, pct);
+  }
+}
+
+static void closeWheel(void) {
+  if(app.wheelHaptic) {
+    SDL_StopHapticEffects(app.wheelHaptic);
+    SDL_CloseHaptic(app.wheelHaptic);
+    app.wheelHaptic = NULL;
+  }
+  if(app.wheel) SDL_CloseJoystick(app.wheel);
+  app.wheel = NULL;
+  app.wheelSpring = -1;
+}
+
+static void openWheel(SDL_JoystickID id) {
+  if(!app.wheelOn || app.wheel || !isWheel(id)) return;
+  app.wheel = SDL_OpenJoystick(id);
+  if(app.wheel == NULL) return;
+  tg_wheel_reset(&app.wheelState);
+  app.wheelSpring = -1;
+  app.wheelRumble = false;
+  if(SDL_InitSubSystem(SDL_INIT_HAPTIC)) {
+    app.wheelHaptic = SDL_OpenHapticFromJoystick(app.wheel);
+    if(app.wheelHaptic) {
+      setWheelSpring();
+      app.wheelRumble = SDL_InitHapticRumble(app.wheelHaptic);
+    }
+  }
+}
+
+// Turning the option on or off while playing.
+static void setWheelOn(bool on) {
+  app.wheelOn = on;
+  if(!on) {
+    closeWheel();
+    return;
+  }
+  int n = 0;
+  SDL_JoystickID* ids = SDL_GetJoysticks(&n);
+  for(int i = 0; ids && i < n && app.wheel == NULL; i++) {
+    if(!isWheel(ids[i])) continue;
+    // A wheel SDL also took for a gamepad would steer twice.
+    for(int p = 0; p < 2; p++) {
+      if(app.pads[p] && SDL_GetGamepadID(app.pads[p]) == ids[i]) {
+        SDL_CloseGamepad(app.pads[p]);
+        app.pads[p] = NULL;
+      }
+    }
+    openWheel(ids[i]);
+  }
+  SDL_free(ids);
+}
+
+static void readWheel(TgWheelInput* in) {
+  SDL_zerop(in);
+  if(app.wheel == NULL) return;
+  in->axes = SDL_min(SDL_GetNumJoystickAxes(app.wheel), TG_WHEEL_AXES);
+  for(int i = 0; i < in->axes; i++) in->axis[i] = SDL_GetJoystickAxis(app.wheel, i);
+  int buttons = SDL_min(SDL_GetNumJoystickButtons(app.wheel), TG_WHEEL_BUTTONS);
+  for(int i = 0; i < buttons; i++) in->button[i] = SDL_GetJoystickButton(app.wheel, i);
+  if(SDL_GetNumJoystickHats(app.wheel) > 0) in->hat = SDL_GetJoystickHat(app.wheel, 0);
+}
+
+static void openMenu(void);
+
+// For trying the wheel code without a wheel: TG_VIRTUAL_WHEEL=1 plugs in a pretend G29 that
+// sways left and right, floors the gas for 5 seconds out of every 10 and presses its PS
+// button at 20 seconds (the recording in recordings/ shows the buttons that came of it).
+static SDL_JoystickID virtualWheel;
+
+static void attachVirtualWheel(void) {
+  if(!SDL_getenv("TG_VIRTUAL_WHEEL")) return;
+  SDL_VirtualJoystickDesc desc;
+  SDL_INIT_INTERFACE(&desc);
+  desc.type = SDL_JOYSTICK_TYPE_WHEEL;
+  desc.vendor_id = 0x046D;
+  desc.product_id = 0xC24F;
+  desc.naxes = 3;
+  desc.nbuttons = 25;
+  desc.nhats = 1;
+  desc.name = "Virtual G29";
+  virtualWheel = SDL_AttachVirtualJoystick(&desc);
+}
+
+static void driveVirtualWheel(void) {
+  if(!virtualWheel || app.wheel == NULL || SDL_GetJoystickID(app.wheel) != virtualWheel) return;
+  uint32_t f = app.frame;
+  SDL_SetJoystickVirtualAxis(app.wheel, 0, (Sint16) (SDL_sin(f / 90.0) * 16000));
+  SDL_SetJoystickVirtualAxis(app.wheel, 1, f % 600 < 300 ? -32768 : 32767);
+  SDL_SetJoystickVirtualAxis(app.wheel, 2, 32767);
+  SDL_SetJoystickVirtualButton(app.wheel, 24, f == 1200);
+  SDL_UpdateJoysticks();
+}
+
+// Player 1's buttons from the wheel this frame.
+static uint16_t wheelButtons(void) {
+  if(app.wheel == NULL) return 0;
+  driveVirtualWheel();
+  TgWheelInput in;
+  readWheel(&in);
+  TgWheelGameButtons game;
+  tg_wheel_game_buttons(app.gameId, tg_game_wram(app.game), &game);
+  bool menuPressed = false;
+  uint16_t b = tg_wheel_frame(&app.wheelCfg, &app.wheelState, &in, &game, &menuPressed);
+  if(menuPressed) openMenu();
+  return b;
+}
+
 // The options are remembered in settings.txt in the settings folder, one "name 0|1" per line.
 typedef struct {
   const char* name;
@@ -287,7 +470,7 @@ static const Setting kSettings[] = {
   {"smooth", &app.smooth}, {"full_view", &app.fullView},
   {"tall_road", &app.tallRoad}, {"map_top", &app.mapTop}, {"speed_bottom", &app.speedBottom}, {"wide", &app.wide}, {"side_by_side", &app.sideBySide},
   {"ghost", &app.ghost}, {"auto_save", &app.autoSave}, {"high_fps", &app.highFps}, {"tv_colour", &app.tvColour},
-  {"vsync", &app.vsync},
+  {"vsync", &app.vsync}, {"wheel", &app.wheelOn},
 };
 
 static void loadSettings(void) {
@@ -518,6 +701,10 @@ static void rumble(void) {
       if(bump && !lastBump[p]) SDL_RumbleGamepad(app.pads[p], 0xC000, 0xFFFF, 200);
       else if(nitro && !lastNitro[p]) SDL_RumbleGamepad(app.pads[p], 0x3000, 0x8000, 800);
     }
+    if(app.rumble && p == 0 && app.wheelRumble && !demo) {  // the wheel is player 1
+      if(bump && !lastBump[p]) SDL_PlayHapticRumble(app.wheelHaptic, 0.75f, 200);
+      else if(nitro && !lastNitro[p]) SDL_PlayHapticRumble(app.wheelHaptic, 0.25f, 400);
+    }
     lastBump[p] = bump;
     lastNitro[p] = nitro;
   }
@@ -604,7 +791,7 @@ static void uploadPicture(void) {
 }
 
 static void runFrame(int samples) {
-  uint16_t input[3] = {0, app.keys[1] | padButtons(app.pads[0]), app.keys[2] | padButtons(app.pads[1])};
+  uint16_t input[3] = {0, app.keys[1] | padButtons(app.pads[0]) | wheelButtons(), app.keys[2] | padButtons(app.pads[1])};
   bool reset = app.resetRequested;
   app.resetRequested = false;
   if(app.replaying) {
@@ -734,17 +921,25 @@ static void runFrame(int samples) {
 
 typedef enum {
   MI_RESUME, MI_ASPECT, MI_FILTER, MI_INTEGER, MI_FULLSCREEN, MI_WIDE, MI_FULLVIEW, MI_MAPPOS, MI_SPEEDPOS, MI_SIDE,
-  MI_COLOUR, MI_VSYNC, MI_SMOOTH, MI_HIGHFPS, MI_GHOST, MI_AUTOSAVE, MI_RUMBLE, MI_MUSIC, MI_SWAP, MI_KEYS,
+  MI_COLOUR, MI_VSYNC, MI_SMOOTH, MI_HIGHFPS, MI_GHOST, MI_AUTOSAVE, MI_RUMBLE, MI_MUSIC, MI_WHEEL, MI_WHEELSET, MI_SWAP, MI_KEYS,
   MI_KEYS2, MI_PADS, MI_RESET, MI_QUIT, MI_COUNT
 } MenuItem;
 
 static struct {
   bool open;
-  int page;    // 0 options, 1 player 1's keys, 2 gamepad controls, 3 player 2's keys
+  int page;    // 0 options, 1 player 1's keys, 2 gamepad controls, 3 player 2's keys, 4 racing wheel
   int sel;
   int binding; // controls page: the SNES button waiting for a key or gamepad button, or -1
   bool quit;
-} menu = {false, 0, 0, -1, false};
+  int learn;   // wheel page: the item waiting for the wheel to move or a button, or -1
+  TgWheelInput learnFrom;  // the wheel when learning started
+  uint16_t wheelHeld;  // the wheel's SNES buttons last time, to move through the menu
+} menu = {false, 0, 0, -1, false, -1};
+
+// The racing wheel page.
+enum {
+  WI_NAME, WI_STEER, WI_GAS, WI_BRAKE, WI_FULL, WI_DEAD, WI_POINT, WI_SPRING, WI_UP, WI_DOWN, WI_NITRO, WI_BACK, WI_COUNT
+};
 
 static void setFullscreen(bool on) {
   app.fullscreen = on;
@@ -854,6 +1049,8 @@ static void menuItemText(int i, char* out, size_t size) {
     case MI_COLOUR: snprintf(out, size, "Colours            %s", app.tvColour ? "as on a TV" : "exact"); break;
     case MI_RUMBLE: snprintf(out, size, "Rumble             %s", onOff(app.rumble)); break;
     case MI_MUSIC: snprintf(out, size, "Keep music whole   %s", app.keepMusicOk ? onOff(app.keepMusic) : "Top Gear 2 only"); break;
+    case MI_WHEEL: snprintf(out, size, "Racing wheel       %s", app.wheelOn ? (app.wheel ? "on (experimental)" : "on, none found") : "off (experimental)"); break;
+    case MI_WHEELSET: snprintf(out, size, "Racing wheel set-up..."); break;
     case MI_SWAP: snprintf(out, size, "Swap gamepads      P1: %s", app.pads[0] ? SDL_GetGamepadName(app.pads[0]) : "none"); break;
     case MI_KEYS: snprintf(out, size, "Player 1 keys..."); break;
     case MI_KEYS2: snprintf(out, size, "Player 2 keys..."); break;
@@ -863,12 +1060,124 @@ static void menuItemText(int i, char* out, size_t size) {
   }
 }
 
-static int menuCount(void) { return menu.page == 0 ? MI_COUNT : 13; }
+static int menuCount(void) { return menu.page == 0 ? MI_COUNT : menu.page == 4 ? WI_COUNT : 13; }
+
+// The wheel button that does an action (the first), or -1.
+static int wheelActButton(TgWheelAction act) {
+  for(int i = 0; i < TG_WHEEL_BUTTONS; i++) if(app.wheelCfg.button_act[i] == act) return i;
+  return -1;
+}
+
+static void axisText(int axis, int dir, char* out, size_t size) {
+  if(axis < 0) snprintf(out, size, "none");
+  else snprintf(out, size, "axis %d%s", axis, dir > 0 ? " +" : dir < 0 ? " -" : "");
+}
+
+static void wheelItemText(int i, char* out, size_t size) {
+  const TgWheelConfig* c = &app.wheelCfg;
+  TgWheelInput in;
+  readWheel(&in);
+  char a[32];
+  bool learning = menu.learn == i;
+  switch(i) {
+    case WI_NAME: snprintf(out, size, "Wheel: %s", app.wheel ? SDL_GetJoystickName(app.wheel) : app.wheelOn ? "none found" : "turn the racing wheel on first"); break;
+    case WI_STEER: {
+      float st = tg_wheel_steer(c, &in);
+      axisText(c->steer_axis, c->steer_dir, a, sizeof a);
+      if(learning) snprintf(out, size, "Steering           turn the wheel right (Esc: cancel)");
+      else snprintf(out, size, "Steering           %-10s %+4d%%", a, (int) SDL_lroundf(st * 100));
+      break;
+    }
+    case WI_GAS: case WI_BRAKE: {
+      bool gas = i == WI_GAS;
+      int axis = gas ? c->gas_axis : c->brake_axis, dir = gas ? c->gas_dir : c->brake_dir;
+      float t = tg_wheel_pedal(c, &app.wheelState, &in, axis, dir);
+      axisText(axis, dir, a, sizeof a);
+      if(learning) snprintf(out, size, "%s floor the pedal (Esc: cancel)", gas ? "Gas pedal         " : "Brake pedal       ");
+      else snprintf(out, size, "%s %-10s %3d%%", gas ? "Gas pedal         " : "Brake pedal       ", a, (int) SDL_lroundf(t * 100));
+      break;
+    }
+    case WI_FULL: snprintf(out, size, "  Full lock at     %d%% of the turn", c->steer_full); break;
+    case WI_DEAD: snprintf(out, size, "  Dead zone        %d%%", c->steer_dead); break;
+    case WI_POINT: snprintf(out, size, "  Pedals press at  %d%%", c->pedal_point); break;
+    case WI_SPRING: snprintf(out, size, "  Centring spring  %d%%%s", c->spring, app.wheel && !app.wheelHaptic ? " (no force feedback)" : ""); break;
+    case WI_UP: case WI_DOWN: case WI_NITRO: {
+      TgWheelAction act = i == WI_UP ? TG_WHEEL_ACT_SHIFT_UP : i == WI_DOWN ? TG_WHEEL_ACT_SHIFT_DOWN : TG_WHEEL_ACT_NITRO;
+      const char* name = i == WI_UP ? (app.gameId == TG_GAME_TOPGEAR3000 ? "Next item         " : "Shift up          ")
+                       : i == WI_DOWN ? (app.gameId == TG_GAME_TOPGEAR3000 ? "Previous item     " : "Shift down        ")
+                       : (app.gameId == TG_GAME_TOPGEAR3000 ? "Fire / use item   " : "Nitro             ");
+      int b = wheelActButton(act);
+      if(learning) snprintf(out, size, "%s press a wheel button (Esc: cancel)", name);
+      else if(b < 0) snprintf(out, size, "%s none", name);
+      else snprintf(out, size, "%s button %d%s", name, b, in.button[b] ? "  (pressed)" : "");
+      break;
+    }
+    case WI_BACK: snprintf(out, size, "Back"); break;
+  }
+}
+
+// Left/right on the wheel page's numbers.
+static void wheelAdjust(int i, int dir) {
+  TgWheelConfig* c = &app.wheelCfg;
+  int* v = i == WI_FULL ? &c->steer_full : i == WI_DEAD ? &c->steer_dead : i == WI_POINT ? &c->pedal_point : i == WI_SPRING ? &c->spring : NULL;
+  if(v == NULL) return;
+  int step = i == WI_DEAD ? 1 : 5;
+  int lo = i == WI_SPRING ? 0 : i == WI_DEAD ? 0 : 5, hi = i == WI_DEAD ? 20 : 100;
+  *v = SDL_clamp(*v + dir * step, lo, hi);
+  if(c->steer_dead >= c->steer_full) c->steer_dead = c->steer_full - 1;
+  if(i == WI_SPRING) setWheelSpring();
+  saveWheelConfig();
+}
+
+// Learning an axis or button: what moved furthest, or the first new button.
+static void wheelLearnPoll(void) {
+  if(menu.learn < 0 || app.wheel == NULL) return;
+  TgWheelInput in;
+  readWheel(&in);
+  TgWheelConfig* c = &app.wheelCfg;
+  if(menu.learn == WI_STEER || menu.learn == WI_GAS || menu.learn == WI_BRAKE) {
+    int best = -1, bestMove = 0;
+    for(int i = 0; i < in.axes; i++) {
+      int move = SDL_abs((int) in.axis[i] - menu.learnFrom.axis[i]);
+      if(move > bestMove) { best = i; bestMove = move; }
+    }
+    // Steering: an eighth of the axis (about 110 degrees on a 900-degree wheel); pedals: most of their travel.
+    int need = menu.learn == WI_STEER ? 8192 : 24000;
+    if(best < 0 || bestMove < need) return;
+    int dir = in.axis[best] > menu.learnFrom.axis[best] ? 1 : -1;
+    if(menu.learn == WI_STEER) { c->steer_axis = best; c->steer_dir = dir; }
+    else if(menu.learn == WI_GAS) { c->gas_axis = best; c->gas_dir = dir; }
+    else { c->brake_axis = best; c->brake_dir = dir; }
+    if(menu.learn != WI_STEER) {  // where the pedal rested
+      app.wheelState.rest[best] = menu.learnFrom.axis[best];
+      app.wheelState.rest_known[best] = true;
+    }
+  } else {
+    int pressed = -1;
+    for(int i = 0; i < TG_WHEEL_BUTTONS && pressed < 0; i++) if(in.button[i] && !menu.learnFrom.button[i]) pressed = i;
+    if(pressed < 0) return;
+    TgWheelAction act = menu.learn == WI_UP ? TG_WHEEL_ACT_SHIFT_UP : menu.learn == WI_DOWN ? TG_WHEEL_ACT_SHIFT_DOWN : TG_WHEEL_ACT_NITRO;
+    for(int i = 0; i < TG_WHEEL_BUTTONS; i++) if(c->button_act[i] == act) c->button_act[i] = TG_WHEEL_ACT_NONE;
+    c->button_act[pressed] = (uint8_t) act;
+    c->button_snes[pressed] = 0;  // only that, from now on
+  }
+  menu.learn = -1;
+  saveWheelConfig();
+}
 
 static void menuBack(void);
 
 // Changes the selected item (dir: -1 left, +1 right or select).
 static void menuActivate(int dir) {
+  if(menu.page == 4) {
+    if(menu.sel == WI_BACK) menuBack();
+    else if(menu.sel >= WI_FULL && menu.sel <= WI_SPRING) wheelAdjust(menu.sel, dir < 0 ? -1 : 1);
+    else if(menu.sel != WI_NAME && app.wheel) {
+      menu.learn = menu.sel;
+      readWheel(&menu.learnFrom);
+    }
+    return;
+  }
   if(menu.page != 0) {
     if(menu.sel == 12) {
       menuBack();
@@ -895,6 +1204,8 @@ static void menuActivate(int dir) {
     case MI_GHOST: if(!locked) { app.ghost = !app.ghost; updateTitle(); } break;
     case MI_AUTOSAVE: app.autoSave = !app.autoSave; updateTitle(); break;
     case MI_RUMBLE: app.rumble = !app.rumble; updateTitle(); break;
+    case MI_WHEEL: setWheelOn(!app.wheelOn); saveSettings(); break;
+    case MI_WHEELSET: menu.page = 4; menu.sel = WI_NAME; menu.learn = -1; break;
     case MI_MUSIC:
       if(app.keepMusicOk) {
         app.keepMusic = !app.keepMusic;
@@ -918,7 +1229,11 @@ static void menuActivate(int dir) {
 }
 
 static void menuBack(void) {
-  if(menu.binding >= 0) menu.binding = -1;
+  if(menu.learn >= 0) menu.learn = -1;
+  else if(menu.page == 4) {
+    menu.page = 0;
+    menu.sel = MI_WHEELSET;
+  } else if(menu.binding >= 0) menu.binding = -1;
   else if(menu.page != 0) {
     menu.sel = menu.page == 1 ? MI_KEYS : menu.page == 3 ? MI_KEYS2 : MI_PADS;
     menu.page = 0;
@@ -935,11 +1250,17 @@ static void openMenu(void) {
   menu.page = 0;
   menu.sel = MI_RESUME;
   menu.binding = -1;
+  menu.learn = -1;
+  menu.wheelHeld = 0xFFFF;  // buttons held as it opens don't count
   app.keys[1] = app.keys[2] = 0;
 }
 
 // A key while the menu is open.
 static void menuKey(SDL_Keycode key) {
+  if(menu.learn >= 0) {
+    if(key == SDLK_ESCAPE || key == SDLK_BACKSPACE) menu.learn = -1;
+    return;
+  }
   if(menu.binding >= 0) {
     if(key == SDLK_ESCAPE) menu.binding = -1;
     else if(menu.page == 1 || menu.page == 3) {
@@ -951,7 +1272,7 @@ static void menuKey(SDL_Keycode key) {
   switch(key) {
     case SDLK_UP: menuMove(-1); break;
     case SDLK_DOWN: menuMove(1); break;
-    case SDLK_LEFT: if(menu.page == 0) menuActivate(-1); break;
+    case SDLK_LEFT: if(menu.page == 0 || menu.page == 4) menuActivate(-1); break;
     case SDLK_RIGHT: case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: menuActivate(1); break;
     case SDLK_ESCAPE: case SDLK_BACKSPACE: menuBack(); break;
     case SDLK_TAB: menu.open = false; break;
@@ -960,6 +1281,10 @@ static void menuKey(SDL_Keycode key) {
 }
 
 static void menuPadButton(SDL_GamepadButton b) {
+  if(menu.learn >= 0) {
+    if(b == SDL_GAMEPAD_BUTTON_EAST) menu.learn = -1;
+    return;
+  }
   if(menu.binding >= 0) {
     if(menu.page == 2 && b != SDL_GAMEPAD_BUTTON_GUIDE) {
       rebind(menu.binding, true, 1, (int) b);
@@ -970,7 +1295,7 @@ static void menuPadButton(SDL_GamepadButton b) {
   switch(b) {
     case SDL_GAMEPAD_BUTTON_DPAD_UP: menuMove(-1); break;
     case SDL_GAMEPAD_BUTTON_DPAD_DOWN: menuMove(1); break;
-    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: if(menu.page == 0) menuActivate(-1); break;
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: if(menu.page == 0 || menu.page == 4) menuActivate(-1); break;
     case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: case SDL_GAMEPAD_BUTTON_SOUTH: menuActivate(1); break;
     case SDL_GAMEPAD_BUTTON_EAST: menuBack(); break;
     case SDL_GAMEPAD_BUTTON_GUIDE: case SDL_GAMEPAD_BUTTON_START: menu.open = false; break;
@@ -979,6 +1304,35 @@ static void menuPadButton(SDL_GamepadButton b) {
 }
 
 static bool menuOpen(void) { return menu.open; }
+
+// The wheel works the menu too: its D-pad moves, B (cross) chooses, A (circle) goes back, and
+// its menu button closes it. While it learns an axis or button, it only learns.
+static void menuWheelPoll(void) {
+  if(app.wheel == NULL) return;
+  if(menu.learn >= 0) {
+    wheelLearnPoll();
+    menu.wheelHeld = 0xFFFF;
+    return;
+  }
+  TgWheelInput in;
+  readWheel(&in);
+  uint16_t now = 0;
+  for(int i = 0; i < TG_WHEEL_BUTTONS; i++) if(in.button[i]) now |= app.wheelCfg.button_snes[i] | (app.wheelCfg.button_act[i] == TG_WHEEL_ACT_MENU ? TG_BTN_START : 0);
+  if(app.wheelCfg.hat_dpad) {
+    if(in.hat & 1) now |= TG_BTN_UP;
+    if(in.hat & 2) now |= TG_BTN_RIGHT;
+    if(in.hat & 4) now |= TG_BTN_DOWN;
+    if(in.hat & 8) now |= TG_BTN_LEFT;
+  }
+  uint16_t down = now & ~menu.wheelHeld;
+  menu.wheelHeld = now;
+  if(down & TG_BTN_UP) menuMove(-1);
+  else if(down & TG_BTN_DOWN) menuMove(1);
+  else if(down & TG_BTN_LEFT) { if(menu.page == 0 || menu.page == 4) menuActivate(-1); }
+  else if(down & (TG_BTN_RIGHT | TG_BTN_B)) menuActivate(1);
+  else if(down & TG_BTN_A) menuBack();
+  else if(down & TG_BTN_START) menu.open = false;
+}
 
 static void drawMenu(void) {
   int outW, outH;
@@ -992,7 +1346,7 @@ static void drawMenu(void) {
   SDL_FRect box = {0, 0, w, h};
   SDL_RenderFillRect(app.renderer, &box);
   float x = SDL_max(8.0f, (w - 50 * 8) / 2), y = SDL_max(8.0f, (h - lines * 12) / 2);
-  const char* title = menu.page == 0 ? "OPTIONS" : menu.page == 1 ? "PLAYER 1 KEYS" : menu.page == 3 ? "PLAYER 2 KEYS" : "GAMEPAD CONTROLS (BOTH PADS)";
+  const char* title = menu.page == 4 ? "RACING WHEEL (EXPERIMENTAL)" : menu.page == 0 ? "OPTIONS" : menu.page == 1 ? "PLAYER 1 KEYS" : menu.page == 3 ? "PLAYER 2 KEYS" : "GAMEPAD CONTROLS (BOTH PADS)";
   SDL_SetRenderDrawColor(app.renderer, 255, 210, 80, 255);
   SDL_RenderDebugText(app.renderer, x, y, title);
   y += 20;
@@ -1000,6 +1354,8 @@ static void drawMenu(void) {
     char text[160];
     if(menu.page == 0) {
       menuItemText(i, text, sizeof(text));
+    } else if(menu.page == 4) {
+      wheelItemText(i, text, sizeof(text));
     } else if(i == 12) {
       snprintf(text, sizeof(text), "Back");
     } else {
@@ -1015,7 +1371,9 @@ static void drawMenu(void) {
   }
   y += 8;
   SDL_SetRenderDrawColor(app.renderer, 150, 150, 150, 255);
-  SDL_RenderDebugText(app.renderer, x, y, menu.page == 0 ? "Up/Down choose, Enter or Left/Right change, Tab closes" : "Enter: change, Esc: back");
+  SDL_RenderDebugText(app.renderer, x, y, menu.page == 0 ? "Up/Down choose, Enter or Left/Right change, Tab closes"
+                                          : menu.page == 4 ? "Enter: learn it, Left/Right: change, Esc: back"
+                                                           : "Enter: change, Esc: back");
   SDL_SetRenderDrawBlendMode(app.renderer, SDL_BLENDMODE_NONE);
   SDL_SetRenderScale(app.renderer, 1, 1);
 }
@@ -1050,6 +1408,7 @@ int main(int argc, char** argv) {
     else if(strcmp(argv[i], "--original") == 0) original = true;
     else if(strcmp(argv[i], "--smooth") == 0) app.smooth = true;
     else if(strcmp(argv[i], "--rumble") == 0) app.rumble = true;
+    else if(strcmp(argv[i], "--wheel") == 0) app.wheelOn = true;
     else if(strcmp(argv[i], "--keep-music") == 0) app.keepMusic = true;
     else if(strcmp(argv[i], "--smooth-scaling") == 0) {}  // removed; still accepted
     else if(strcmp(argv[i], "--full-view") == 0) app.fullView = true;
@@ -1128,6 +1487,9 @@ int main(int argc, char** argv) {
   }
 
   loadControls();
+  loadWheelConfig();
+  app.wheelSpring = -1;
+  attachVirtualWheel();
   if(!SDL_CreateWindowAndRenderer("Top Gear", app.wide ? 1366 : 1024, 768, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY, &app.window, &app.renderer)) {
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Top Gear", SDL_GetError(), NULL);
     return 1;
@@ -1152,6 +1514,10 @@ int main(int argc, char** argv) {
         case SDL_EVENT_QUIT: running = false; break;
         case SDL_EVENT_GAMEPAD_ADDED: openPad(e.gdevice.which); break;
         case SDL_EVENT_GAMEPAD_REMOVED: closePad(e.gdevice.which); break;
+        case SDL_EVENT_JOYSTICK_ADDED: openWheel(e.jdevice.which); break;
+        case SDL_EVENT_JOYSTICK_REMOVED:
+          if(app.wheel && SDL_GetJoystickID(app.wheel) == e.jdevice.which) closeWheel();
+          break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
           if(menu.open) menuPadButton((SDL_GamepadButton) e.gbutton.button);
           else if(e.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE) openMenu();
@@ -1242,6 +1608,7 @@ int main(int argc, char** argv) {
     Uint64 now = SDL_GetTicksNS();
     if(menu.open) {
       // The game waits; the picture stays, with the menu over it.
+      menuWheelPoll();
       present();
       if(!app.vsyncNow) SDL_DelayPrecise((Uint64) FRAME_NS);
       next = SDL_GetTicksNS();
@@ -1286,6 +1653,7 @@ int main(int argc, char** argv) {
   tg_game_destroy(app.game);
   tg_rom_free(&rom);
   for(int i = 0; i < 2; i++) if(app.pads[i]) SDL_CloseGamepad(app.pads[i]);
+  closeWheel();
   if(app.audio) SDL_DestroyAudioStream(app.audio);
   SDL_DestroyTexture(app.texture);
   SDL_DestroyRenderer(app.renderer);
