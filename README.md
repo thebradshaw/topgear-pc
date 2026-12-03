@@ -1,6 +1,6 @@
 <h1 align="center">Top Gear PC</h1>
 
-<p align="center">A faithful PC decomp of the 1992 SNES racer Top Gear, with optional widescreen, a full-screen 1-player view, high frame rate and more.<br>Made by Vibe Slop Studios.</p>
+<p align="center">Faithful PC decomps of the SNES racers Top Gear (1992), Top Gear 2 (1993) and Top Gear 3000 (1995), with optional widescreen, smooth motion, ghost cars and more.<br>Made by Vibe Slop Studios.</p>
 
 <p align="center">
   <a href="https://github.com/thebradshaw/topgear-pc/releases/latest/download/topgear-pc-windows-x64.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows%20(x64)-e8562a?style=for-the-badge&logo=windows&logoColor=white" height="44"></a>
@@ -11,14 +11,20 @@
 
 <p align="center"><img alt="Widescreen with the full-screen 1-player view, on the starting grid" src="docs/screenshots/grid-widescreen.png" width="820"></p>
 
-**To play:** download, unzip, run `topgear-launcher`, choose your Top Gear (USA) ROM, set the options and press Start.
+**To play:** download, unzip, run `topgear-launcher`, choose your ROMs, set the options and press Start. Each game has its own page in the launcher, and you only need the ROMs for the games you want to play.
 
-**You need your own ROM.** The ROM isn't in this repository or its downloads: the game's graphics, sound and music come from your own copy. The game's code is rewritten in C here and runs only alongside an unmodified Top Gear (USA) ROM:
+**You need your own ROMs.** No ROMs are in this repository or its downloads: each game's graphics, sound and music come from your own copy. The games' code is rewritten in C here and runs only alongside unmodified USA ROMs:
 
-- 524,288 bytes (a 512-byte copier header is removed automatically)
-- SHA-256 `ca9889f17f184b3d99a2eaaa82af73e366f03ed00313fdd369e5e023b208e788`
+| Game | File | Size | SHA-256 |
+|---|---|---|---|
+| Top Gear | `Top Gear (USA).sfc` | 524,288 bytes | `ca9889f17f184b3d99a2eaaa82af73e366f03ed00313fdd369e5e023b208e788` |
+| Top Gear 2 | `Top Gear 2 (USA).sfc` | 1,048,576 bytes | `76b2702c4be8b668c1017f2817c280283c275eaa41535bf6ffa2b8d2220b68c6` |
+| Top Gear 3000 | `Top Gear 3000 (USA).sfc` | 1,048,576 bytes | `6be49983976564f1fd9eff2f14f5bb41d3a0ff48573e39318088ecce286aca62` |
+| Top Gear 3000's DSP-4 chip firmware | `dsp4.bin` | 8,192 bytes | `752d03b2d74441e430b7f713001fa241f8bbcfc1a0d890ed4143f174dbe031da` |
 
-A fan project, not affiliated with or endorsed by Kemco, Gremlin Graphics or Nintendo. Top Gear is a trademark of its owners.
+A 512-byte copier header on a ROM is removed automatically. Top Gear 3000's cartridge has a DSP-4 chip, so it also needs that chip's firmware, dumped from your own cartridge.
+
+A fan project, not affiliated with or endorsed by Kemco, Gremlin Graphics, Gremlin Interactive or Nintendo. Top Gear is a trademark of its owners.
 
 The downloads above are always the latest release; older ones are on the [releases page](../../releases). The Linux build is new and untested on real machines, so it may not be stable.
 
