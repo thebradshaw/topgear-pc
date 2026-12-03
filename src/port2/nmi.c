@@ -562,13 +562,19 @@ static void panel_frame(TgRegs* r) {
   notice_frame(&kNotices1P, 0x0174, 0x0180, 0x0188, 0xCCE0, 0x3E08);
 }
 
+// Smooth motion finishes a game loop frame every frame, so the background queue ($0164)
+// would take every vblank and the panel would never get its turn (the finish's message,
+// which takes the car away, never went up). There the panel runs after the queue in the
+// same vblank; C has no vblank budget to keep.
+static bool panel_shares_vblank(void) { return tg_port_race_frames == 1; }
+
 static void panel(TgRegs* r) {
   if(w(0x0164) != 0) {
     r->d = 0x0100;
     r->db = 0x8C;
     Tg2UploadQueue0(r);
     ws(0x0164, 0);
-    return;
+    if(!panel_shares_vblank()) return;
   }
   if(!neg(w(0x0162))) {
     ws(0x0162, 0xFFFF);
@@ -617,7 +623,7 @@ static void panel_2p(TgRegs* r) {
       Tg2UploadQueue1(r);
       ws(0x0166, 0);
     }
-    return;
+    if(!panel_shares_vblank()) return;
   }
   bool second = neg(w(0x0162));
   ws(0x0162, second ? 0 : 0xFFFF);

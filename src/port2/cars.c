@@ -212,6 +212,19 @@ static void put_behind(uint16_t x, uint16_t y) {
   fs(x, 0x1A, (uint16_t) (f(y, 0x1A) - (lo < 0x8C00)));
 }
 
+// Smooth motion runs three updates for each of the original's, and a car pressed against
+// another touches it on each one. A bump's knock (the speed it takes or gives, the push on
+// the other car, the jolt and the crash sound) is per touch, so there it counts once per
+// original update (three frames) and the touches between only keep the cars apart.
+static bool bump_again(uint16_t* last) {
+  if(tg_port_race_frames != 1) return false;
+  uint16_t now = w(0x001A);
+  if((uint16_t) (now - *last) < 3) return true;
+  *last = now;
+  return false;
+}
+static uint16_t g_hit_at[2], g_hit_by_at[2];
+
 // The player (record x) runs into the back of car y ($EAA4 / $ED63): the player is put
 // behind it (losing the distance), gets a knock and a crash sound if fast enough, and car y
 // is pushed on.
@@ -233,6 +246,12 @@ static void player_hits(TgRegs* r, const Player* p, uint16_t x, uint16_t y, uint
     }
   }
   put_behind(x, y);
+  if(bump_again(&g_hit_at[p == &kP2])) {
+    r->x = x;
+    r->y = y;
+    r->c = true;
+    return;
+  }
   uint16_t d = closing(p, f(y, 0x1F));
   ws(0x06DE, d);
   if(!neg((uint16_t) (d - 0x0200))) {
@@ -272,6 +291,12 @@ static void player_hits(TgRegs* r, const Player* p, uint16_t x, uint16_t y, uint
 // Car x runs into the back of the player (record y) ($E984 / $EA14): the player is shoved
 // on, the car slows.
 static void hits_player(TgRegs* r, const Player* p, uint16_t x, uint16_t y) {
+  if(bump_again(&g_hit_by_at[p == &kP2])) {
+    r->x = x;
+    r->y = y;
+    r->c = true;
+    return;
+  }
   uint16_t d = closing(p, f(x, 0x1F));
   ws(0x06DE, d);
   m7a(d);

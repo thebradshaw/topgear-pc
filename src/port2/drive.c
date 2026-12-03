@@ -64,6 +64,18 @@ static void ws(uint16_t a, uint16_t v) { ram16_set(ad(a), v); }
 static uint8_t wb(uint16_t a) { return g_ram[ad(a)]; }
 static void wbs(uint16_t a, uint8_t v) { g_ram[ad(a)] = v; }
 static uint16_t frames(void) { return ram16(0x00F8); }
+
+// The slide from steering into a bend ($48) moves the car sideways once an update, not
+// scaled by the frames. Smooth motion updates three times as often, so there it moves a
+// third each time (the rest carried to the next), or the car slid three times as far in
+// the bends and steered differently from the original.
+static uint16_t slide_third(uint16_t a) {
+  static int32_t rest[2];
+  int32_t v = (int16_t) a + rest[g_p2];
+  int32_t q = v / 3;
+  rest[g_p2] = v - q * 3;
+  return (uint16_t) (int16_t) q;
+}
 static uint8_t frames8(void) { return g_ram[0x00F8]; }
 // Track data for the car's position ($7E:9000, player 2's at $7E:9400).
 static uint16_t track(uint16_t a) { return ram16((uint16_t) ((g_p2 ? 0x9400 : 0x9000) + a)); }
@@ -1221,6 +1233,7 @@ drag_done:
     ws(0x0204, (uint16_t) s);
     ws(0x0206, (uint16_t) (hi + w(0x0206) + (s >> 16)));
     a = w(0x0648);
+    if(tg_port_race_frames == 1) a = slide_third(a);
     hi = neg(a) ? 0xFFFF : 0;
     s = (uint32_t) a + w(0x0204);
     ws(0x0204, (uint16_t) s);
