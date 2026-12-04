@@ -19,6 +19,7 @@
 #include "launcher_logo.h"
 #include "launcher_logo2.h"
 #include "launcher_logo3.h"
+#include "paths.h"
 #include "rom.h"
 #include "sha256.h"
 
@@ -210,12 +211,36 @@ static void saveSettings(void) {
 // launcher.txt: the page shown last, and each game's files.
 static const char* const kRomKeys[NGAMES] = {"rom", "rom2", "rom3"};
 
+// Files inside the launcher's folder are remembered relative to it, so the folder can move.
+static const char* portablePath(const char* path) {
+  const char* base = SDL_GetBasePath();
+  if(base == NULL) return path;
+  size_t n = strlen(base);
+  if(n == 0 || strlen(path) <= n) return path;
+  for(size_t i = 0; i < n; i++) {
+    char a = base[i], b = path[i];
+#ifdef _WIN32
+    if(a == '\\') a = '/';
+    if(b == '\\') b = '/';
+    if(a >= 'A' && a <= 'Z') a += 32;
+    if(b >= 'A' && b <= 'Z') b += 32;
+#endif
+    if(a != b) return path;
+  }
+  return path + n;
+}
+
+static bool isAbsolute(const char* path) {
+  if(path[0] == '/' || path[0] == '\\') return true;
+  return path[0] && path[1] == ':';  // C:\...
+}
+
 static void saveLauncher(void) {
   FILE* f = L.launcherPath[0] ? fopen(L.launcherPath, "w") : NULL;
   if(f == NULL) return;
   fprintf(f, "game %d\n", L.game);
-  for(int g = 0; g < NGAMES; g++) if(L.romOk[g]) fprintf(f, "%s %s\n", kRomKeys[g], L.romPath[g]);
-  if(L.dspOk) fprintf(f, "dsp4 %s\n", L.dspPath);
+  for(int g = 0; g < NGAMES; g++) if(L.romOk[g]) fprintf(f, "%s %s\n", kRomKeys[g], portablePath(L.romPath[g]));
+  if(L.dspOk) fprintf(f, "dsp4 %s\n", portablePath(L.dspPath));
   fclose(f);
 }
 
@@ -307,7 +332,24 @@ static bool allFound(void) {
   return L.dspOk;
 }
 
-// The remembered files, then any ROMs or firmware sitting next to the launcher.
+// Looks through one folder for the ROMs and firmware still missing. Files are recognised by
+// their SHA-256 (see rom.c), not their names; only files of a plausible size are read.
+static void scanFolder(const char* dir) {
+  if(allFound()) return;
+  int count = 0;
+  char** names = SDL_GlobDirectory(dir, "*", SDL_GLOB_CASEINSENSITIVE, &count);
+  for(int i = 0; names && i < count && !allFound(); i++) {
+    char path[2400];
+    snprintf(path, sizeof(path), "%s%s", dir, names[i]);
+    SDL_PathInfo info;
+    if(!SDL_GetPathInfo(path, &info) || info.type != SDL_PATHTYPE_FILE) continue;
+    if(info.size != DSP4_SIZE && (info.size < 0x80000 || info.size > 0x100200)) continue;
+    consider(path);
+  }
+  SDL_free(names);
+}
+
+// The remembered files, then any ROMs or firmware sitting next to the launcher or in its roms folder.
 static void findFiles(void) {
   L.game = TG_GAME_TOPGEAR;
   char* text = L.launcherPath[0] ? SDL_LoadFile(L.launcherPath, NULL) : NULL;
@@ -323,7 +365,13 @@ static void findFiles(void) {
           int g = SDL_atoi(value);
           if(g >= 0 && g < NGAMES) L.game = g;
         } else if(strcmp(line, "dsp4") == 0 || strcmp(line, "rom") == 0 || strcmp(line, "rom2") == 0 || strcmp(line, "rom3") == 0) {
-          consider(value);
+          const char* base = SDL_GetBasePath();
+          if(isAbsolute(value) || base == NULL) consider(value);
+          else {
+            char full[2400];
+            snprintf(full, sizeof(full), "%s%s", base, value);
+            consider(full);
+          }
         }
       }
       line = next;
@@ -331,16 +379,16 @@ static void findFiles(void) {
     SDL_free(text);
   }
   const char* base = SDL_GetBasePath();
-  if(base && !allFound()) {
+  if(base) {
+    scanFolder(base);
+    // Then a roms folder beside it (any capitalisation: roms, ROMs, Roms...).
     int count = 0;
-    char** names = SDL_GlobDirectory(base, "*", SDL_GLOB_CASEINSENSITIVE, &count);
+    char** names = SDL_GlobDirectory(base, "roms", SDL_GLOB_CASEINSENSITIVE, &count);
     for(int i = 0; names && i < count && !allFound(); i++) {
-      char path[2400];
-      snprintf(path, sizeof(path), "%s%s", base, names[i]);
+      char dir[2400];
+      snprintf(dir, sizeof(dir), "%s%s/", base, names[i]);
       SDL_PathInfo info;
-      if(!SDL_GetPathInfo(path, &info) || info.type != SDL_PATHTYPE_FILE) continue;
-      if(info.size != DSP4_SIZE && (info.size < 0x80000 || info.size > 0x100200)) continue;
-      consider(path);
+      if(SDL_GetPathInfo(dir, &info) && info.type == SDL_PATHTYPE_DIRECTORY) scanFolder(dir);
     }
     SDL_free(names);
   }
@@ -910,12 +958,9 @@ int main(int argc, char** argv) {
   }
   L.lock = SDL_CreateMutex();
   L.hover = -1;
-  char* pref = SDL_GetPrefPath("topgear-pc", "Top Gear");
-  if(pref) {
-    snprintf(L.settingsPath, sizeof(L.settingsPath), "%ssettings.txt", pref);
-    snprintf(L.launcherPath, sizeof(L.launcherPath), "%slauncher.txt", pref);
-    SDL_free(pref);
-  }
+  // Portable: kept next to the launcher (see paths.h).
+  tg_data_path(L.settingsPath, sizeof(L.settingsPath), "settings.txt");
+  tg_data_path(L.launcherPath, sizeof(L.launcherPath), "launcher.txt");
   loadSettings();
   findFiles();
   L.focus = nextStep();
