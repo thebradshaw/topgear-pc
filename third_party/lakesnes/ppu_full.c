@@ -22,9 +22,9 @@
 //   builder records it), so they keep their size and stay on the road.
 //
 // Rival view (the full view with ppu->rivalView): the player's view fills the top three
-// quarters of the screen the same way, and the computer rival's view (the bottom view) is
-// kept in the quarter below it, its road drawn flatter so the rival's car and the road ahead
-// of it fit, and of its HUD only the speed and position.
+// quarters of the screen, and the computer rival's view (the bottom view) is kept in the
+// quarter below it, with of its HUD only the speed and position. Both keep the original's
+// road angle: the player's view has more sky above it, the rival's is cut from the top.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,7 +50,9 @@
 #define RIVAL_TOP 168    // rival view: the rival's view fills the rows from here down (a
                          // quarter of the screen), the player's the rows above, less ...
 #define RIVAL_GAP 2      // ... a dark gap this tall between them
-#define RIVAL_SCALE 0.5f // the rival's road, this tall: the car and the road ahead fit
+                         // Both views keep the original's road angle (scale 1): the
+                         // player's has more sky above, the rival's is cut from the top
+                         // (its sky and the far road) so its car stays whole.
 #define RIVAL_SPEED_ROW 15  // the speedometer's box: from this row of the view ...
 #define RIVAL_SPEED_X 184   // ... and this column (its bar is above and left of it) ...
 #define RIVAL_SPEED_TOP 3   // ... goes to this row of the rival's quarter
@@ -563,7 +565,8 @@ static void composeLine(Ppu* ppu, PpuFullView* f, int y) {
 
 // The view composed from here on, into screen rows top..bottom with its road drawn scale
 // times as tall, and its horizon: the first row where the road's rows start to change.
-static void setView(Ppu* ppu, PpuFullView* f, int off, int top, int bottom, float scale) {
+// crop: the road never changes height, and the view is cut from the top when it doesn't fit.
+static void setView(Ppu* ppu, PpuFullView* f, int off, int top, int bottom, float scale, bool crop) {
   f->off = off;
   f->outTop = top;
   f->outBottom = bottom;
@@ -599,8 +602,8 @@ static void setView(Ppu* ppu, PpuFullView* f, int off, int top, int bottom, floa
   if(t > 1) t = 1;
   if(t > f->hillGap[view] + 0.04f) t = f->hillGap[view] + 0.04f;
   if(!f->interpolating) f->hillGap[view] = t;
-  if(t < 1) {
-    float gap = f->outRoad - (ROAD_ROW - VIEW_TOP);  // on level ground (the rival's: below 0)
+  if(t < 1 && !crop) {
+    float gap = f->outRoad - (ROAD_ROW - VIEW_TOP);  // on level ground
     float sky = gap * t + (f->horizon - VIEW_TOP);
     f->scale = (last - sky) / (VIEW_LINES - 1 - f->horizon);
     f->outRoad = last - (VIEW_LINES - 1 - ROAD_ROW) * f->scale;
@@ -901,10 +904,10 @@ static void composeRival(Ppu* ppu, PpuFullView* f, uint8_t flags, int m) {
   ppu->lineLeft = (int16_t) -m;
   ppu->lineRight = (int16_t) (256 + m);
   ppu->hudMargin = (int16_t) m;
-  // The player: as the full view, in fewer rows (the tall road a little less tall).
+  // The player: as the full view, in fewer rows, with the original's road angle.
   useVram(ppu, f, true);
   f->rival = false;
-  setView(ppu, f, 0, 0, RIVAL_TOP - RIVAL_GAP - 1, ppu->roadScale > 0 ? 1.7f : 1.3f);
+  setView(ppu, f, 0, 0, RIVAL_TOP - RIVAL_GAP - 1, 1.0f, false);
   layoutHud(ppu, f, VIEW_TOP, VIEW_LINES - 1, m, true, 0);
   for(int y = 0; y < RIVAL_TOP - RIVAL_GAP; y++) {
     ppu->lineOut = m > 0 ? ppu->wideBuffer + (size_t) y * w : NULL;
@@ -932,7 +935,7 @@ static void composeRival(Ppu* ppu, PpuFullView* f, uint8_t flags, int m) {
     }
   } else {
     f->rival = true;
-    setView(ppu, f, VIEW_STEP, RIVAL_TOP, SCREEN_LINES - 1, RIVAL_SCALE);
+    setView(ppu, f, VIEW_STEP, RIVAL_TOP, SCREEN_LINES - 1, 1.0f, true);
     layoutHud(ppu, f, VIEW_STEP + VIEW_TOP, VIEW_STEP + VIEW_LINES - 1, m, true, 1);
     for(int y = RIVAL_TOP; y < SCREEN_LINES; y++) {
       ppu->lineOut = m > 0 ? ppu->wideBuffer + (size_t) y * w : NULL;
@@ -967,7 +970,7 @@ static void composeFrame(Ppu* ppu, PpuFullView* f, uint8_t flags, int m) {
     ppu->hudMargin = (int16_t) (half / 2 - 128);
     for(int v = 0; v < 2; v++) {
       useVram(ppu, f, v == 0);
-      setView(ppu, f, v * VIEW_STEP, 0, SCREEN_LINES - 1, roadScale(ppu));
+      setView(ppu, f, v * VIEW_STEP, 0, SCREEN_LINES - 1, roadScale(ppu), false);
       layoutHud(ppu, f, v * VIEW_STEP + VIEW_TOP, v * VIEW_STEP + VIEW_LINES - 1, ppu->hudMargin, true, v);
       for(int y = 0; y < SCREEN_LINES; y++) {
         ppu->lineOut = ppu->wideBuffer + (size_t) y * w + v * (w - half);
@@ -994,7 +997,7 @@ static void composeFrame(Ppu* ppu, PpuFullView* f, uint8_t flags, int m) {
   }
   if(full) {
     useVram(ppu, f, true);
-    setView(ppu, f, 0, 0, SCREEN_LINES - 1, roadScale(ppu));
+    setView(ppu, f, 0, 0, SCREEN_LINES - 1, roadScale(ppu), false);
     layoutHud(ppu, f, VIEW_TOP, VIEW_LINES - 1, m, true, 0);
   } else if(m > 0) {
     useVram(ppu, f, true);
