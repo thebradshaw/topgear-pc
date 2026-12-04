@@ -797,11 +797,9 @@ static void blendLerp(PpuFullView* f, int first, int last, float t, int hudLayer
   }
 }
 
-// Moves each object back toward where it was in the last frame: (1 - t) of the way. The
-// objects are those of the screen's row (each Top Gear view has its own object list).
-static void blendObjects(PpuFullView* f, float t, int16_t dx[128], int16_t dy[128], int row) {
-  const Ppu* c = rowOf(f->cur, row);
-  const Ppu* p = rowOf(f->prev, row);
+// Moves each object back toward where it was in the last frame: (1 - t) of the way. Uses
+// the objects of one row, c in this frame and p in the last.
+static void blendObjects(const Ppu* c, const Ppu* p, float t, int16_t dx[128], int16_t dy[128]) {
   for(int i = 0; i < 128; i++) {
     dx[i] = dy[i] = 0;
     uint16_t id = c->objIdent[i];
@@ -817,6 +815,13 @@ static void blendObjects(PpuFullView* f, float t, int16_t dx[128], int16_t dy[12
     dx[i] = (int16_t) -floorf((1 - t) * mx + 0.5f);
     dy[i] = (int16_t) -floorf((1 - t) * my + 0.5f);
   }
+}
+
+// Whether two rows have the same objects in the same places.
+static bool sameObjects(const Ppu* a, const Ppu* b) {
+  return memcmp(a->objIdent, b->objIdent, sizeof(a->objIdent)) == 0 &&
+         memcmp(a->objAnchorX, b->objAnchorX, sizeof(a->objAnchorX)) == 0 &&
+         memcmp(a->objAnchorY, b->objAnchorY, sizeof(a->objAnchorY)) == 0;
 }
 
 static void moveObjects(Ppu* b, const int16_t dx[128], const int16_t dy[128]) {
@@ -847,16 +852,21 @@ bool ppu_interpCompose(Ppu* ppu, float t) {
     blendView(f, VIEW_TOP, VIEW_LINES - 1, t);
     blendView(f, VIEW_STEP + VIEW_TOP, VIEW_STEP + VIEW_LINES - 1, t);
   }
+  // Each view has its own objects (in 2 players the race loads the other view's OAM part
+  // way down the screen), so an object's movement comes from the objects of its own rows:
+  // worked out again wherever the objects change.
   int16_t dx[128], dy[128];
-  if(ppu->lineDepths == NULL) {
-    blendObjects(f, t, dx, dy, 0);
-    for(int y = 0; y < SCREEN_LINES; y++) moveObjects(blendRow(f, y), dx, dy);
-  } else {
-    // Top Gear: the bottom view has its own object list.
-    blendObjects(f, t, dx, dy, VIEW_TOP);
-    for(int y = 0; y < VIEW_STEP; y++) moveObjects(blendRow(f, y), dx, dy);
-    blendObjects(f, t, dx, dy, VIEW_STEP + VIEW_TOP);
-    for(int y = VIEW_STEP; y < SCREEN_LINES; y++) moveObjects(blendRow(f, y), dx, dy);
+  const Ppu* lastC = NULL;
+  const Ppu* lastP = NULL;
+  for(int y = 0; y < SCREEN_LINES; y++) {
+    const Ppu* c = rowOf(f->cur, y);
+    const Ppu* p = rowOf(f->prev, y);
+    if(lastC == NULL || !sameObjects(c, lastC) || !sameObjects(p, lastP)) {
+      blendObjects(c, p, t, dx, dy);
+      lastC = c;
+      lastP = p;
+    }
+    moveObjects(blendRow(f, y), dx, dy);
   }
   uint8_t* lines = f->lines;
   f->lines = f->blend;
