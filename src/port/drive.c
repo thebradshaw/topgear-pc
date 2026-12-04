@@ -437,7 +437,7 @@ static uint16_t drive_engine(const Driver* d, bool* c_out) {
     if(!(rpm & 0x8000)) {
       if(rpm == 0) {
         tsb16(d->state, 0x0020);
-      } else if(ram16(d->fuel) != 0) {
+      } else if(ram16(d->fuel) != 0 && !(tg_port_infinite_fuel && !(ram16(d->ai) & 0x8000))) {
         m7a(rpm);
         m7b(g_ram[d->fuel_rate]);
         a = swap(mpy_mh());

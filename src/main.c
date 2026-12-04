@@ -95,6 +95,8 @@ static struct {
   bool recordedSideBySide;
   bool ghost;  // enhancement: race against your best race on each course (F1, --ghost)
   bool recordedGhost;
+  bool infiniteFuel;  // cheat: the players' cars never use fuel (Tab menu, --infinite-fuel)
+  bool recordedInfiniteFuel;
   char ghostPath[2400];  // where the best races are kept; empty when there is nowhere
   bool autoSave;  // enhancement: countries reached are remembered between sessions (Shift+F1, --auto-save)
   uint8_t saved[3];  // the countries open at each skill level, as saved
@@ -470,7 +472,7 @@ static const Setting kSettings[] = {
   {"smooth", &app.smooth}, {"full_view", &app.fullView},
   {"tall_road", &app.tallRoad}, {"map_top", &app.mapTop}, {"speed_bottom", &app.speedBottom}, {"wide", &app.wide}, {"side_by_side", &app.sideBySide},
   {"ghost", &app.ghost}, {"auto_save", &app.autoSave}, {"high_fps", &app.highFps}, {"tv_colour", &app.tvColour},
-  {"vsync", &app.vsync}, {"wheel", &app.wheelOn},
+  {"vsync", &app.vsync}, {"wheel", &app.wheelOn}, {"infinite_fuel", &app.infiniteFuel},
 };
 
 static void loadSettings(void) {
@@ -552,6 +554,7 @@ static void updateTitle(void) {
   if(app.wide && app.wideOk) SDL_strlcat(title, ", widescreen", sizeof(title));
   if(app.sideBySide && app.extrasOk) SDL_strlcat(title, ", side by side", sizeof(title));
   if(app.ghost && app.ghostOk) SDL_strlcat(title, ", ghost car", sizeof(title));
+  if(app.infiniteFuel && app.wideOk) SDL_strlcat(title, ", infinite fuel", sizeof(title));
   if(app.keepMusic && app.keepMusicOk) SDL_strlcat(title, ", music kept whole", sizeof(title));
   if(app.autoSave && app.extrasOk) SDL_strlcat(title, ", auto-save", sizeof(title));
   if(app.highFps && app.highFpsOk) SDL_strlcat(title, ", high frame rate", sizeof(title));
@@ -806,6 +809,7 @@ static void runFrame(int samples) {
     if((app.replay.wide > 0) != app.wide) { app.wide = app.replay.wide > 0; updateTitle(); }
     if(app.replay.sideBySide != app.sideBySide) { app.sideBySide = app.replay.sideBySide; updateTitle(); }
     if(app.replay.ghost != app.ghost) { app.ghost = app.replay.ghost; updateTitle(); }
+    if(app.replay.infiniteFuel != app.infiniteFuel) { app.infiniteFuel = app.replay.infiniteFuel; updateTitle(); }
   }
   // Smooth motion runs the race logic every frame; the original updates it every third
   // frame (its pace is scaled by the frames elapsed, so the race takes the same time).
@@ -826,6 +830,7 @@ static void runFrame(int samples) {
   if(app.gameId == TG_GAME_TOPGEAR2 && app.wideOk) {
     if(app.sideBySide != tg_port_side_by_side) tg_game_set_side_by_side(app.game, app.sideBySide);
   }
+  tg_game_set_infinite_fuel(app.game, app.infiniteFuel && app.wideOk);
   tg2_autosave = app.autoSave && !app.replaying && app.gameId == TG_GAME_TOPGEAR2 && !app.original;
   if(app.record) {
     if(reset) fprintf(app.record, "%u reset\n", app.frame);
@@ -852,6 +857,10 @@ static void runFrame(int samples) {
     if(app.ghost != app.recordedGhost) {
       fprintf(app.record, "%u ghost %s\n", app.frame, app.ghost ? "on" : "off");
       app.recordedGhost = app.ghost;
+    }
+    if(app.infiniteFuel != app.recordedInfiniteFuel) {
+      fprintf(app.record, "%u fuel %s\n", app.frame, app.infiniteFuel ? "on" : "off");
+      app.recordedInfiniteFuel = app.infiniteFuel;
     }
     for(int p = 1; p <= 2; p++) {
       if(input[p] != app.recorded[p] || (app.frame == 0 && p == 1)) {
@@ -921,7 +930,7 @@ static void runFrame(int samples) {
 
 typedef enum {
   MI_RESUME, MI_ASPECT, MI_FILTER, MI_INTEGER, MI_FULLSCREEN, MI_WIDE, MI_FULLVIEW, MI_MAPPOS, MI_SPEEDPOS, MI_SIDE,
-  MI_COLOUR, MI_VSYNC, MI_SMOOTH, MI_HIGHFPS, MI_GHOST, MI_AUTOSAVE, MI_RUMBLE, MI_MUSIC, MI_WHEEL, MI_WHEELSET, MI_SWAP, MI_KEYS,
+  MI_COLOUR, MI_VSYNC, MI_SMOOTH, MI_HIGHFPS, MI_GHOST, MI_FUEL, MI_AUTOSAVE, MI_RUMBLE, MI_MUSIC, MI_WHEEL, MI_WHEELSET, MI_SWAP, MI_KEYS,
   MI_KEYS2, MI_PADS, MI_RESET, MI_QUIT, MI_COUNT
 } MenuItem;
 
@@ -1045,6 +1054,7 @@ static void menuItemText(int i, char* out, size_t size) {
     case MI_HIGHFPS: snprintf(out, size, "High frame rate    %s", app.highFpsOk ? onOff(app.highFps) : "Top Gear only"); break;
     case MI_VSYNC: snprintf(out, size, "VSync              %s", onOff(app.vsync)); break;
     case MI_GHOST: snprintf(out, size, "Ghost car          %s", onOff(app.ghost)); break;
+    case MI_FUEL: snprintf(out, size, "Infinite fuel      %s", app.wideOk ? onOff(app.infiniteFuel) : "not with --original"); break;
     case MI_AUTOSAVE: snprintf(out, size, "Auto-save          %s", onOff(app.autoSave)); break;
     case MI_COLOUR: snprintf(out, size, "Colours            %s", app.tvColour ? "as on a TV" : "exact"); break;
     case MI_RUMBLE: snprintf(out, size, "Rumble             %s", onOff(app.rumble)); break;
@@ -1202,6 +1212,7 @@ static void menuActivate(int dir) {
     case MI_HIGHFPS: if(app.highFpsOk) setHighFps(!app.highFps); break;
     case MI_VSYNC: app.vsync = !app.vsync; saveSettings(); break;
     case MI_GHOST: if(!locked) { app.ghost = !app.ghost; updateTitle(); } break;
+    case MI_FUEL: if(!locked && app.wideOk) { app.infiniteFuel = !app.infiniteFuel; updateTitle(); } break;
     case MI_AUTOSAVE: app.autoSave = !app.autoSave; updateTitle(); break;
     case MI_RUMBLE: app.rumble = !app.rumble; updateTitle(); break;
     case MI_WHEEL: setWheelOn(!app.wheelOn); saveSettings(); break;
@@ -1418,6 +1429,7 @@ int main(int argc, char** argv) {
     else if(strcmp(argv[i], "--wide") == 0) app.wide = true;
     else if(strcmp(argv[i], "--side-by-side") == 0) app.sideBySide = true;
     else if(strcmp(argv[i], "--ghost") == 0) app.ghost = true;
+    else if(strcmp(argv[i], "--infinite-fuel") == 0) app.infiniteFuel = true;
     else if(strcmp(argv[i], "--auto-save") == 0) app.autoSave = true;
     else if(strcmp(argv[i], "--tv-colour") == 0) app.tvColour = true;
     else if(strcmp(argv[i], "--high-fps") == 0) app.highFps = app.smooth = true;

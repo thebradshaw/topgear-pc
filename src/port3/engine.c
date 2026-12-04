@@ -314,7 +314,7 @@ void Tg3PlayerEngine(TgRegs* r) {
     dput(lo);
     zs(0x56, lo);
     uint16_t h = (uint16_t) (z(0x58) - (a < b));
-    zs(0x58, neg(h) ? 0 : h);
+    if(!tg_port_infinite_fuel) zs(0x58, neg(h) ? 0 : h);  // infinite fuel: only $56 runs on
   }
 
   // $03:ED8A: a frame at a time.

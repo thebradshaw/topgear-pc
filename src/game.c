@@ -220,6 +220,11 @@ void tg_game_set_ghost(TgGame* game, bool on) {
   updateFlags(game);
 }
 
+void tg_game_set_infinite_fuel(TgGame* game, bool on) {
+  (void) game;
+  tg_port_infinite_fuel = on;
+}
+
 bool tg_game_ghosts_changed(TgGame* game) {
   (void) game;
   bool c = tg_port_ghosts_changed;
