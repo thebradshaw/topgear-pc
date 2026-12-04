@@ -694,7 +694,6 @@ static void blendView(PpuFullView* f, int first, int last, float t) {
     }
     float d = c->lineDepth;
     float sc = rowAtDepth(f->cur, first, last, d - (1 - t) * moved * 8);
-    float sp = rowAtDepth(f->prev, first, last, d + t * moved * 8);
     if(sc < 0) continue;
     int a = (int) floorf(sc);
     float u = sc - a;
@@ -705,28 +704,25 @@ static void blendView(PpuFullView* f, int first, int last, float t) {
     int use = u >= 0.5f ? a + 1 : a;
     memcpy(f->blend + (size_t) y * stateSize(), f->cur + (size_t) use * stateSize(), stateSize());
     b = blendRow(f, y);
-    // The road's row of art and sideways scroll, between the rows either side.
-    const Ppu* ca = rowOf(f->cur, a);
-    const Ppu* cb = rowOf(f->cur, u > 0 ? a + 1 : a);
-    int ra = (ca->bgLayer[2].vScroll + a + 1) & 0x3ff, rb = (cb->bgLayer[2].vScroll + (u > 0 ? a + 2 : a + 1)) & 0x3ff;
-    int dr = wrap10(rb - ra);
-    int row = dr >= -16 && dr <= 16 ? ra + (int) floorf(dr * u + 0.5f) : (use == a ? ra : rb);
-    b->bgLayer[2].vScroll = (uint16_t) ((row - (y + 1)) & 0x3ff);
-    float hc = ca->bgLayer[2].hScroll + wrap10(cb->bgLayer[2].hScroll - ca->bgLayer[2].hScroll) * u;
-    float hp = hc;
-    if(sp >= 0) {
-      int pa = (int) floorf(sp);
-      float pu = sp - pa;
-      if(pa >= last) {
-        pa = last;
-        pu = 0;
-      }
-      const Ppu* qa = rowOf(f->prev, pa);
-      const Ppu* qb = rowOf(f->prev, pu > 0 ? pa + 1 : pa);
-      hp = qa->bgLayer[2].hScroll + wrap10(qb->bgLayer[2].hScroll - qa->bgLayer[2].hScroll) * pu;
-      hp = hc + wrap10((int) floorf(hp - hc + 0.5f));
+    // The road's shape on this row: its row of art (how wide the road is this far ahead)
+    // and its sideways scroll (the bends, and where the car is across the road) belong to
+    // the screen row, not to the stretch of track it shows: from one frame to the next
+    // they hardly change. So they go between this row in the two frames, and only the
+    // stripes and colours above come from the row showing the same stretch of track.
+    // (Taking the shape from that row too drew the road as wide as a nearer row, and bent
+    // its edges where those rows run out at the bottom of the view.)
+    int rc = (c->bgLayer[2].vScroll + y + 1) & 0x3ff;
+    int row = rc;
+    uint16_t hs = c->bgLayer[2].hScroll;
+    if(p->lineDepth != PPU_NO_DEPTH) {
+      int rp = (p->bgLayer[2].vScroll + y + 1) & 0x3ff;
+      int dr = wrap10(rc - rp);
+      if(dr >= -16 && dr <= 16) row = rp + (int) floorf(dr * t + 0.5f);
+      else if(t < 0.5f) row = rp;  // a hill's crest: the nearer frame's row
+      hs = lerpScroll(p->bgLayer[2].hScroll, c->bgLayer[2].hScroll, t);
     }
-    b->bgLayer[2].hScroll = (uint16_t) ((int) floorf(lerpf(hp, hc, t) + 0.5f) & 0x3ff);
+    b->bgLayer[2].vScroll = (uint16_t) ((row - (y + 1)) & 0x3ff);
+    b->bgLayer[2].hScroll = hs;
     // Keep the HUD and the scenery of the row itself.
     b->bgLayer[0] = c->bgLayer[0];
     b->bgLayer[1].hScroll = lerpScenery(&p->bgLayer[1], &c->bgLayer[1], t);

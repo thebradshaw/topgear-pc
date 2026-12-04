@@ -238,6 +238,10 @@ if(TG_TEST_ROM)
     add_test(NAME race_loop_c COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/shift_compare.py
       --bin $<TARGET_FILE:tg_headless> --rom ${TG_TEST_ROM} --input ${CMAKE_SOURCE_DIR}/tests/inputs/race_2p.txt --frames 14000)
     set_tests_properties(race_loop_c PROPERTIES LABELS long TIMEOUT 3600)
+    # High frame rate: the in-between pictures keep the road's shape (no bent edges).
+    add_test(NAME interp_road_shape COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/interp_road_shape.py
+      --bin $<TARGET_FILE:tg_headless> --rom ${TG_TEST_ROM} --input ${CMAKE_SOURCE_DIR}/tests/inputs/race_1p.txt
+      --from 6000 --frames 6400)
   endif()
   if(Python3_FOUND AND CA65 AND LD65)
     add_test(NAME disasm_roundtrip COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/check_disasm.py
