@@ -635,8 +635,21 @@ void dsp_write(Dsp* dsp, uint8_t adr, uint8_t val) {
 // samples in a race), so parts were heard twice or skipped: choppy sound. Now the samples
 // are read in order, as a stream: each frame takes about one frame's worth, a little more
 // or less to stay a short, steady distance behind the newest sample, with the in-between
-// values interpolated.
+// values interpolated. A frame that makes far more or fewer (the boot logo, loading between
+// screens) is caught up at once, cross-faded, rather than slowly by playing at another
+// pitch for a second.
 #define DSP_READ_BEHIND 160.0 // samples kept in hand for frames that end early
+#define DSP_READ_JUMP 64.0    // further off than this: jump, don't steer
+#define DSP_READ_FADE 64      // samples (out) the jump's cross-fade lasts
+static void dsp_readAt(const Dsp* dsp, double pos, int out[2]) {
+  uint32_t at = (uint32_t) pos;
+  double f = pos - at;
+  const int16_t* a = &dsp->sampleBuffer[(at & 0xfff) * 2];
+  const int16_t* b = &dsp->sampleBuffer[((at + 1) & 0xfff) * 2];
+  out[0] = (int) (a[0] + (b[0] - a[0]) * f);
+  out[1] = (int) (a[1] + (b[1] - a[1]) * f);
+}
+
 void dsp_getSamples(Dsp* dsp, int16_t* sampleData, int samplesPerFrame) {
   double perFrame = dsp->apu->snes->palTiming ? 641.0 : 534.0;
   double newest = dsp->sampleCount - 1;
@@ -647,20 +660,30 @@ void dsp_getSamples(Dsp* dsp, int16_t* sampleData, int samplesPerFrame) {
     have = perFrame + DSP_READ_BEHIND;
   }
   dsp->readAt = dsp->sampleCount;
-  // Take a frame's worth, plus a sixteenth of how far the distance is off (at most 2%).
-  double take = perFrame + (have - perFrame - DSP_READ_BEHIND) / 16.0;
-  if(take < perFrame * 0.98) take = perFrame * 0.98;
-  if(take > perFrame * 1.02) take = perFrame * 1.02;
-  if(take > have) take = have;
+  double off = have - perFrame - DSP_READ_BEHIND;
+  double from = dsp->readPos;  // where the old stream would have gone on (for a jump)
+  bool jump = off > DSP_READ_JUMP || off < -DSP_READ_JUMP;
+  double take = perFrame;
+  if(jump) {
+    dsp->readPos += off;
+  } else {
+    // Take a frame's worth, plus a sixteenth of how far the distance is off.
+    take += off / 16.0;
+  }
   double step = take / samplesPerFrame;
   double pos = dsp->readPos;
   for(int i = 0; i < samplesPerFrame; i++) {
-    uint32_t at = (uint32_t) pos;
-    double f = pos - at;
-    const int16_t* a = &dsp->sampleBuffer[(at & 0xfff) * 2];
-    const int16_t* b = &dsp->sampleBuffer[((at + 1) & 0xfff) * 2];
-    sampleData[i * 2] = (int16_t) (a[0] + (b[0] - a[0]) * f);
-    sampleData[i * 2 + 1] = (int16_t) (a[1] + (b[1] - a[1]) * f);
+    int s[2];
+    dsp_readAt(dsp, pos, s);
+    if(jump && i < DSP_READ_FADE) {
+      int o[2];
+      dsp_readAt(dsp, from + i * step, o);
+      double w = (i + 0.5) / DSP_READ_FADE;
+      s[0] = (int) (o[0] + (s[0] - o[0]) * w);
+      s[1] = (int) (o[1] + (s[1] - o[1]) * w);
+    }
+    sampleData[i * 2] = (int16_t) s[0];
+    sampleData[i * 2 + 1] = (int16_t) s[1];
     pos += step;
   }
   dsp->readPos += take;
