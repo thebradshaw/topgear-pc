@@ -20,6 +20,11 @@
 // - The HUD's top rows stay at the top and the rest moves to the bottom of the screen.
 // - Sprites move down with the ground line their object stands on (the game's sprite
 //   builder records it), so they keep their size and stay on the road.
+//
+// Rival view (the full view with ppu->rivalView): the player's view fills the top three
+// quarters of the screen, and the computer rival's view (the bottom view) is kept in the
+// quarter below it, with of its HUD only the speed and position. Both keep the original's
+// road angle: the player's view has more sky above it, the rival's is cut from the top.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,7 +45,17 @@
 #define HILL_ROWS 24     // the gap above the view closes as the horizon climbs this far
 #define SKY_ROWS 40      // the most rows of scenery carried on above the view
 #define HUD_SPLIT 47     // full view: parts of the HUD centred below this row ...
-#define HUD_MOVE 116     // ... move down this far, and so do the race messages
+#define HUD_MOVE 116     // ... move down this far, and so do the race messages (f->hudMove:
+                         // the view's last row to the bottom of the part of the screen it fills)
+#define RIVAL_TOP 168    // rival view: the rival's view fills the rows from here down (a
+                         // quarter of the screen), the player's the rows above, less ...
+#define RIVAL_GAP 2      // ... a dark gap this tall between them
+                         // Both views keep the original's road angle (scale 1): the
+                         // player's has more sky above, the rival's is cut from the top
+                         // (its sky and the far road) so its car stays whole.
+#define RIVAL_SPEED_ROW 15  // the speedometer's box: from this row of the view ...
+#define RIVAL_SPEED_X 184   // ... and this column (its bar is above and left of it) ...
+#define RIVAL_SPEED_TOP 3   // ... goes to this row of the rival's quarter
 #define HUD_LEFT ppu->hudLeft    // widescreen: parts of the HUD centred left of this move left ...
 #define HUD_RIGHT ppu->hudRight  // ... and from this one on, right (64 and 160; Top Gear 3000 100, 152)
 #define HUD_NEAR 8       // a small part this close under or over a side part, within its width, goes with it
@@ -52,6 +67,9 @@ typedef struct PpuFullView {
   int horizon;     // the first row of road, this frame
   int outHorizon;  // where it is on the screen
   int off;         // the view's first row: 0 for the top view, VIEW_STEP for the bottom one
+  int outTop, outBottom;  // the screen rows it fills (all of them, but for the rival view)
+  int hudMove;     // how far the HUD's low parts move down: the view's last row to outBottom
+  bool rival;      // composing the rival's view of the rival view
   float scale;     // how much taller the road is drawn
   float outRoad;   // where ROAD_ROW is on the screen
   int skyRows;     // how many rows of scenery carry on above the top of the view
@@ -130,7 +148,7 @@ static int bg3Row(PpuFullView* f, int row) {
 
 static int wrap10(int d) { return ((d + 512) & 0x3ff) - 512; }
 
-// Where a row of the top view goes on the screen.
+// Where a row of the view goes, from the top of the rows it fills (f->outTop).
 static float mapRow(PpuFullView* f, float row) {
   if(row >= f->horizon) return f->outRoad + (row - ROAD_ROW) * f->scale;
   return row + (f->outHorizon - f->horizon);
@@ -138,7 +156,7 @@ static float mapRow(PpuFullView* f, float row) {
 
 // Where a row of the screen as the game drew it goes (in the view being composed).
 int ppu_fullMapRow(Ppu* ppu, int row) {
-  return (int) floorf(mapRow(ppu->full, (float) (row - ppu->full->off)) + 0.5f);
+  return ppu->full->outTop + (int) floorf(mapRow(ppu->full, (float) (row - ppu->full->off)) + 0.5f);
 }
 
 int ppu_fullViewOff(Ppu* ppu) { return ppu->full ? ppu->full->off : 0; }
@@ -218,7 +236,7 @@ static void layoutHud(Ppu* ppu, PpuFullView* f, int first, int last, int m, bool
   static uint8_t opaque[SCREEN_LINES][256];
   static int16_t dx[HUD_PARTS + 128], dy[HUD_PARTS + 128];
   int n = 0, rows = last - first + 1;
-  int outFirst = full ? 0 : first, outLast = full ? SCREEN_LINES - 1 : last;
+  int outFirst = full ? f->outTop : first, outLast = full ? f->outBottom : last;
   for(int y = outFirst; y <= outLast; y++) {
     int32_t* out = f->hudSrc + (size_t) y * PPU_LINE_BUF;
     for(int x = 0; x < PPU_LINE_BUF; x++) out[x] = -1;
@@ -343,7 +361,7 @@ static void layoutHud(Ppu* ppu, PpuFullView* f, int first, int last, int m, bool
     if(box[i].y0 < q->y0) q->y0 = box[i].y0;
     if(box[i].y1 > q->y1) q->y1 = box[i].y1;
   }
-  int map = -1, lowLeft = SCREEN_LINES;
+  int map = -1, lowLeft = SCREEN_LINES, speedBox = -1;
   for(int p = 0; p < total; p++) {
     if(!isRoot[p]) continue;
     const HudBox* q = &part[p];
@@ -369,12 +387,24 @@ static void layoutHud(Ppu* ppu, PpuFullView* f, int first, int last, int m, bool
       }
       continue;
     }
-    if(cx >= HUD_LEFT && cx < HUD_RIGHT) dy[p] = HUD_MOVE;
-    else if(cy >= HUD_SPLIT) dy[p] = HUD_MOVE;
+    if(f->rival) {
+      // The rival's view keeps only the speed (the box of the speedometer, the top right
+      // part, without its bar) at the top and the position (a short part low on the right)
+      // at the bottom.
+      int top = q->y0 - f->off;
+      if(hasBg[p] && cx >= HUD_RIGHT && top < VIEW_TOP + 8) {
+        speedBox = p;
+        dy[p] = RIVAL_SPEED_TOP - RIVAL_SPEED_ROW;
+      } else if(hasBg[p] && cx >= HUD_RIGHT && cy >= HUD_SPLIT && h < 20) dy[p] = (int16_t) f->hudMove;
+      else dy[p] = 2 * SCREEN_LINES;
+      continue;
+    }
+    if(cx >= HUD_LEFT && cx < HUD_RIGHT) dy[p] = (int16_t) f->hudMove;
+    else if(cy >= HUD_SPLIT) dy[p] = (int16_t) f->hudMove;
     if(cx < HUD_LEFT && dy[p] == 0 && h >= 16 && (map < 0 || h > part[map].y1 - part[map].y0 + 1)) map = p;
-    if(cx < HUD_LEFT && dy[p] == HUD_MOVE && q->y0 - f->off < lowLeft) lowLeft = q->y0 - f->off;
+    if(cx < HUD_LEFT && dy[p] == f->hudMove && q->y0 - f->off < lowLeft) lowLeft = q->y0 - f->off;
   }
-  if(map >= 0 && lowLeft < SCREEN_LINES && !ppu->hudMapTop) dy[map] = (int16_t) (lowLeft + HUD_MOVE - 6 - (part[map].y1 - f->off));
+  if(map >= 0 && lowLeft < SCREEN_LINES && !ppu->hudMapTop) dy[map] = (int16_t) (lowLeft + f->hudMove - 6 - (part[map].y1 - f->off));
   if(m != 0) {
     // A small piece of HUD art that lies under (or over) a side part, within its width and a
     // few lines from it, goes with it: Top Gear 2's "MPH" under the speedometer joins it only
@@ -394,7 +424,7 @@ static void layoutHud(Ppu* ppu, PpuFullView* f, int first, int last, int m, bool
       }
     }
   }
-  if(full && ppu->hudSpeedBottom) {
+  if(full && ppu->hudSpeedBottom && !f->rival) {
     // The speedometer and timer (the right's top parts) go to the bottom right; the
     // position and fuel gauge move up to make room for them.
     int t0 = SCREEN_LINES, t1 = -1, b1 = -1;
@@ -420,11 +450,13 @@ static void layoutHud(Ppu* ppu, PpuFullView* f, int first, int last, int m, bool
     int r = first + k;
     for(int j = rowStart[k]; j < rowStart[k + 1]; j++) {
       int p = hudRoot(parent, j);
-      int y = (full ? r - f->off : r) + dy[p];
-      if(y < 0 || y >= SCREEN_LINES) continue;
+      if(p == speedBox && r - f->off < RIVAL_SPEED_ROW) continue;
+      int y = (full ? r - f->off + f->outTop : r) + dy[p];
+      if(y < outFirst || y > outLast) continue;
       int32_t* out = f->hudSrc + (size_t) y * PPU_LINE_BUF;
       for(int x = box[j].x0; x <= box[j].x1; x++) {
         int ox = x + dx[p];
+        if(p == speedBox && x < RIVAL_SPEED_X) continue;
         if(opaque[k][x] && ox >= -PPU_WIDE_MAX && ox < 256 + PPU_WIDE_MAX) out[PPU_OBJX(ox)] = r << 9 | x;
       }
     }
@@ -446,9 +478,10 @@ static void setHudLine(Ppu* ppu, PpuFullView* f, int y, int view) {
 
 static void composeLine(Ppu* ppu, PpuFullView* f, int y) {
   float src;
-  bool road = y >= f->outHorizon;
-  if(road) src = ROAD_ROW + (y - f->outRoad) / f->scale;
-  else src = (float) (y - (f->outHorizon - f->horizon));
+  int ly = y - f->outTop;  // the row in the part of the screen the view fills
+  bool road = ly >= f->outHorizon;
+  if(road) src = ROAD_ROW + (ly - f->outRoad) / f->scale;
+  else src = (float) (ly - (f->outHorizon - f->horizon));
   int a = (int) floorf(src);
   float t = src - a;
   if(a >= VIEW_LINES - 1) {
@@ -518,7 +551,7 @@ static void composeLine(Ppu* ppu, PpuFullView* f, int y) {
       shift = ppu_fullMapRow(ppu, g) - g;
       if(oy >= 224) oy -= 256;  // the part above the top of the view
     } else if(oy < 224) {
-      shift = f->objDy[o != 0][i] - o;
+      shift = f->objDy[o != 0][i] + f->outTop - o;
     }
     ppu->objShift[i] = (int16_t) shift;
     if(shift) {
@@ -530,12 +563,17 @@ static void composeLine(Ppu* ppu, PpuFullView* f, int y) {
   ppu->hudLine = NULL;
 }
 
-// The view composed from here on, and its horizon: the first row where the road's rows
-// start to change.
-static void setView(Ppu* ppu, PpuFullView* f, int off) {
+// The view composed from here on, into screen rows top..bottom with its road drawn scale
+// times as tall, and its horizon: the first row where the road's rows start to change.
+// crop: the road never changes height, and the view is cut from the top when it doesn't fit.
+static void setView(Ppu* ppu, PpuFullView* f, int off, int top, int bottom, float scale, bool crop) {
   f->off = off;
-  f->scale = ppu->roadScale > 0 ? ppu->roadScale : 1.3f;
-  f->outRoad = SCREEN_LINES - 1 - (VIEW_LINES - 1 - ROAD_ROW) * f->scale;
+  f->outTop = top;
+  f->outBottom = bottom;
+  int last = bottom - top;  // the last row, from the top of those rows
+  f->hudMove = last - (VIEW_LINES - 1);
+  f->scale = scale;
+  f->outRoad = last - (VIEW_LINES - 1 - ROAD_ROW) * f->scale;
   f->horizon = VIEW_LINES - 1;
   for(int row = VIEW_TOP + 2; row < VIEW_LINES; row++) {
     if(bg3Row(f, off + row) != bg3Row(f, off + row - 1)) {
@@ -564,11 +602,11 @@ static void setView(Ppu* ppu, PpuFullView* f, int off) {
   if(t > 1) t = 1;
   if(t > f->hillGap[view] + 0.04f) t = f->hillGap[view] + 0.04f;
   if(!f->interpolating) f->hillGap[view] = t;
-  if(t < 1) {
+  if(t < 1 && !crop) {
     float gap = f->outRoad - (ROAD_ROW - VIEW_TOP);  // on level ground
-    float top = gap * t + (f->horizon - VIEW_TOP);
-    f->scale = (SCREEN_LINES - 1 - top) / (VIEW_LINES - 1 - f->horizon);
-    f->outRoad = SCREEN_LINES - 1 - (VIEW_LINES - 1 - ROAD_ROW) * f->scale;
+    float sky = gap * t + (f->horizon - VIEW_TOP);
+    f->scale = (last - sky) / (VIEW_LINES - 1 - f->horizon);
+    f->outRoad = last - (VIEW_LINES - 1 - ROAD_ROW) * f->scale;
   }
   f->outHorizon = (int) floorf(f->outRoad + (f->horizon - ROAD_ROW) * f->scale + 0.5f);
   // The scenery (mountains, buildings) that the top of the view cut off carries on above
@@ -762,10 +800,11 @@ static void blendLerp(PpuFullView* f, int first, int last, float t, int hudLayer
   }
 }
 
-// Moves each object back toward where it was in the last frame: (1 - t) of the way.
-static void blendObjects(PpuFullView* f, float t, int16_t dx[128], int16_t dy[128]) {
-  const Ppu* c = rowOf(f->cur, 0);
-  const Ppu* p = rowOf(f->prev, 0);
+// Moves each object back toward where it was in the last frame: (1 - t) of the way. The
+// objects are those of the screen's row (each Top Gear view has its own object list).
+static void blendObjects(PpuFullView* f, float t, int16_t dx[128], int16_t dy[128], int row) {
+  const Ppu* c = rowOf(f->cur, row);
+  const Ppu* p = rowOf(f->prev, row);
   for(int i = 0; i < 128; i++) {
     dx[i] = dy[i] = 0;
     uint16_t id = c->objIdent[i];
@@ -777,6 +816,7 @@ static void blendObjects(PpuFullView* f, float t, int16_t dx[128], int16_t dy[12
     if(j == 128) continue;
     int mx = c->objAnchorX[k] - p->objAnchorX[j], my = c->objAnchorY[k] - p->objAnchorY[j];
     if(mx < -64 || mx > 64 || my < -64 || my > 64) continue;
+    if(getenv("TG_DBG") && row > 100) fprintf(stderr, "i%d id%04x k%d j%d x%d y%d mx%d my%d\n", i, id, k, j, c->oam[i*2]&0xff, c->oam[i*2]>>8, mx, my);
     dx[i] = (int16_t) -floorf((1 - t) * mx + 0.5f);
     dy[i] = (int16_t) -floorf((1 - t) * my + 0.5f);
   }
@@ -811,8 +851,16 @@ bool ppu_interpCompose(Ppu* ppu, float t) {
     blendView(f, VIEW_STEP + VIEW_TOP, VIEW_STEP + VIEW_LINES - 1, t);
   }
   int16_t dx[128], dy[128];
-  blendObjects(f, t, dx, dy);
-  for(int y = 0; y < SCREEN_LINES; y++) moveObjects(blendRow(f, y), dx, dy);
+  if(ppu->lineDepths == NULL) {
+    blendObjects(f, t, dx, dy, 0);
+    for(int y = 0; y < SCREEN_LINES; y++) moveObjects(blendRow(f, y), dx, dy);
+  } else {
+    // Top Gear: the bottom view has its own object list.
+    blendObjects(f, t, dx, dy, VIEW_TOP);
+    for(int y = 0; y < VIEW_STEP; y++) moveObjects(blendRow(f, y), dx, dy);
+    blendObjects(f, t, dx, dy, VIEW_STEP + VIEW_TOP);
+    for(int y = VIEW_STEP; y < SCREEN_LINES; y++) moveObjects(blendRow(f, y), dx, dy);
+  }
   uint8_t* lines = f->lines;
   f->lines = f->blend;
   f->interpolating = true;
@@ -834,6 +882,79 @@ static void useVram(Ppu* ppu, PpuFullView* f, bool top) {
   f->vramIsTop = top;
 }
 
+// How much taller the full view draws the road.
+static float roadScale(Ppu* ppu) { return ppu->roadScale > 0 ? ppu->roadScale : 1.3f; }
+
+// The line state of row src drawn at screen row y, as it is (sprites moved with it).
+static void copyLine(Ppu* ppu, PpuFullView* f, int src, int y) {
+  loadState(ppu, lineState(f, src));
+  for(int i = 0; i < 128; i++) {
+    int oy = ppu->oam[i * 2] >> 8;
+    if(oy >= 224) continue;  // hidden, or partly above the top
+    int ny = oy + y - src;
+    ppu->objShift[i] = (int16_t) (y - src);
+    ppu->oam[i * 2] = (uint16_t) ((ppu->oam[i * 2] & 0xff) | ((ny >= 0 && ny < 224 ? ny : 0xf0) << 8));
+  }
+  ppu_runLine(ppu, y + 1);
+}
+
+// The rival view: the player's view over the top three quarters, the rival's below.
+static void composeRival(Ppu* ppu, PpuFullView* f, uint8_t flags, int m) {
+  int w = 256 + 2 * m;
+  ppu->lineLeft = (int16_t) -m;
+  ppu->lineRight = (int16_t) (256 + m);
+  ppu->hudMargin = (int16_t) m;
+  // The player: as the full view, in fewer rows, with the original's road angle.
+  useVram(ppu, f, true);
+  f->rival = false;
+  setView(ppu, f, 0, 0, RIVAL_TOP - RIVAL_GAP - 1, 1.0f, false);
+  layoutHud(ppu, f, VIEW_TOP, VIEW_LINES - 1, m, true, 0);
+  for(int y = 0; y < RIVAL_TOP - RIVAL_GAP; y++) {
+    ppu->lineOut = m > 0 ? ppu->wideBuffer + (size_t) y * w : NULL;
+    composeLine(ppu, f, y);
+  }
+  // The gap: dark.
+  for(int y = RIVAL_TOP - RIVAL_GAP; y < RIVAL_TOP; y++) {
+    ppu->lineOut = m > 0 ? ppu->wideBuffer + (size_t) y * w : NULL;
+    loadState(ppu, lineState(f, VIEW_LINES));
+    ppu->forcedBlank = true;
+    ppu_runLine(ppu, y + 1);
+  }
+  // The rival.
+  useVram(ppu, f, false);
+  if(flags & PPU_PIT_BOTTOM) {
+    // In the pits: the middle of the pit scene as it is.
+    int from = VIEW_STEP + VIEW_TOP + (VIEW_LINES - VIEW_TOP - (SCREEN_LINES - RIVAL_TOP)) / 2;
+    for(int y = RIVAL_TOP; y < SCREEN_LINES; y++) {
+      ppu->lineOut = m > 0 ? ppu->wideBuffer + (size_t) y * w : NULL;
+      copyLine(ppu, f, from + y - RIVAL_TOP, y);
+      if(m > 0) {
+        uint32_t* out = ppu->lineOut;
+        for(int x = 0; x < m; x++) out[x] = out[w - 1 - x] = 0;
+      }
+    }
+  } else {
+    f->rival = true;
+    setView(ppu, f, VIEW_STEP, RIVAL_TOP, SCREEN_LINES - 1, 1.0f, true);
+    layoutHud(ppu, f, VIEW_STEP + VIEW_TOP, VIEW_STEP + VIEW_LINES - 1, m, true, 1);
+    for(int y = RIVAL_TOP; y < SCREEN_LINES; y++) {
+      ppu->lineOut = m > 0 ? ppu->wideBuffer + (size_t) y * w : NULL;
+      composeLine(ppu, f, y);
+    }
+    f->rival = false;
+  }
+  f->off = 0;
+  f->outTop = 0;
+  f->outBottom = SCREEN_LINES - 1;
+  ppu->fullComposing = false;
+  ppu->lineLeft = 0;
+  ppu->lineRight = 256;
+  ppu->hudMargin = 0;
+  ppu->lineOut = NULL;
+  useVram(ppu, f, false);
+  loadState(ppu, f->live);
+}
+
 // Redraws the screen from the line states in f->lines.
 static void composeFrame(Ppu* ppu, PpuFullView* f, uint8_t flags, int m) {
   bool side = (flags & PPU_SIDE_BY_SIDE) && m > 0;
@@ -849,7 +970,7 @@ static void composeFrame(Ppu* ppu, PpuFullView* f, uint8_t flags, int m) {
     ppu->hudMargin = (int16_t) (half / 2 - 128);
     for(int v = 0; v < 2; v++) {
       useVram(ppu, f, v == 0);
-      setView(ppu, f, v * VIEW_STEP);
+      setView(ppu, f, v * VIEW_STEP, 0, SCREEN_LINES - 1, roadScale(ppu), false);
       layoutHud(ppu, f, v * VIEW_STEP + VIEW_TOP, v * VIEW_STEP + VIEW_LINES - 1, ppu->hudMargin, true, v);
       for(int y = 0; y < SCREEN_LINES; y++) {
         ppu->lineOut = ppu->wideBuffer + (size_t) y * w + v * (w - half);
@@ -870,9 +991,13 @@ static void composeFrame(Ppu* ppu, PpuFullView* f, uint8_t flags, int m) {
     loadState(ppu, f->live);
     return;
   }
+  if(full && ppu->rivalView) {
+    composeRival(ppu, f, flags, m);
+    return;
+  }
   if(full) {
     useVram(ppu, f, true);
-    setView(ppu, f, 0);
+    setView(ppu, f, 0, 0, SCREEN_LINES - 1, roadScale(ppu), false);
     layoutHud(ppu, f, VIEW_TOP, VIEW_LINES - 1, m, true, 0);
   } else if(m > 0) {
     useVram(ppu, f, true);
@@ -925,7 +1050,7 @@ void ppu_fullCompose(Ppu* ppu) {
     if(ppu->wideBuffer == NULL) return;
   }
   bool all = f != NULL && (flags & PPU_RACE_FRAME);
-  int need = (flags & PPU_FULL_VIEW) && m == 0 ? VIEW_LINES : SCREEN_LINES;
+  int need = (flags & PPU_FULL_VIEW) && m == 0 && !ppu->rivalView ? VIEW_LINES : SCREEN_LINES;
   for(int i = 0; all && i < need; i++) all = f->got[i];
   bool got[SCREEN_LINES] = {false};
   if(f != NULL) {
