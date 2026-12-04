@@ -182,6 +182,12 @@ static inline uint16_t tg_port_smooth_step(int16_t* carry, uint16_t step) {
   return (uint16_t) third;
 }
 
+// Infinite fuel (a cheat, off by default): the players' cars never use fuel, in all three
+// games (Top Gear: drive.c; Top Gear 2: port2/drive.c; Top Gear 3000: port3/engine.c). The
+// tank stays at what it held, so a car that starts full keeps a full tank's weight. Cars
+// the computer drives use fuel as usual.
+extern bool tg_port_infinite_fuel;
+
 // Counts the race's top-of-frame interrupts (RaceIrqTop): changes every frame of a race.
 extern uint32_t tg_port_race_irqs;
 // Top Gear 2 and 3000: counts of each player's knocks and nitro bursts, for controller rumble.

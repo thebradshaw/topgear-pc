@@ -213,6 +213,7 @@ int main(int argc, char** argv) {
     if(script.wide != tg_port_wide_margin) tg_game_set_wide(game, script.wide);
     if(script.sideBySide != tg_port_side_by_side) tg_game_set_side_by_side(game, script.sideBySide);
     if(script.ghost != tg_port_ghost) tg_game_set_ghost(game, script.ghost);
+    tg_game_set_infinite_fuel(game, script.infiniteFuel);
     tg_game_set_input(game, 1, script.state[1]);
     tg_game_set_input(game, 2, script.state[2]);
     if(frame == traceFrame && traceOut) {
