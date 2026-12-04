@@ -73,6 +73,9 @@ typedef struct PpuFullView {
   float scale;     // how much taller the road is drawn
   float outRoad;   // where ROAD_ROW is on the screen
   int skyRows;     // how many rows of scenery carry on above the top of the view
+  bool skyFill;    // above those rows: plain sky of skyColour[view]
+  bool haveSkyColour[2];
+  uint16_t skyColour[2];  // the view's plain sky, when its scenery art draws one
   // Each view's top row from the last frame that had sky there, for when a hill brings
   // the road up to the top of the view (the full view shows more above it).
   uint8_t* skyState[2];
@@ -540,6 +543,12 @@ static void composeLine(Ppu* ppu, PpuFullView* f, int y) {
   if(!crest && !road && sky < o + VIEW_TOP && o + VIEW_TOP - sky > f->skyRows) {
     ppu->layer[1].mainScreenEnabled = false;
     ppu->layer[1].subScreenEnabled = false;
+    if(f->skyFill) {
+      // Plain sky: its colour, not the road layer's behind the scenery.
+      ppu->layer[2].mainScreenEnabled = false;
+      ppu->layer[2].subScreenEnabled = false;
+      ppu->cgram[0] = f->skyColour[view];
+    }
   }
   setHudLine(ppu, f, y, o != 0);
   // Sprites move with the ground under their object; the HUD's with the HUD.
@@ -612,14 +621,40 @@ static void setView(Ppu* ppu, PpuFullView* f, int off, int top, int bottom, floa
   // The scenery (mountains, buildings) that the top of the view cut off carries on above
   // it, up to its first empty row.
   f->skyRows = 0;
+  f->skyFill = false;
   loadState(ppu, lineState(f, off + VIEW_TOP));
+  bool plainFound = false, emptyFound = false;
   for(int d = 1; d <= SKY_ROWS; d++) {
-    // Scenery has sky between its shapes: stop at an empty row.
-    int count = 0;
-    for(int x = 0; x < 256; x++) count += ppu_bgOpaque(ppu, 1, x, off + VIEW_TOP + 1 - d);
-    if(count == 0) break;
+    // Scenery has sky between its shapes: stop at an empty row. A row of one colour all
+    // the way across is plain sky (Top Gear 2's 2-player views draw their sky as scenery
+    // art, with no empty row): that colour fills the rows from there up.
+    int line = off + VIEW_TOP + 1 - d;
+    int first = ppu_bgPixel(ppu, 1, 0, line), count = 0;
+    bool plain = first != 0;
+    for(int x = 0; x < 256; x++) {
+      int c = ppu_bgPixel(ppu, 1, x, line);
+      count += c != 0;
+      plain = plain && c != 0 && ppu->cgram[c] == ppu->cgram[first];
+    }
+    if(count == 0) {
+      emptyFound = true;
+      break;
+    }
+    if(plain) {
+      plainFound = true;
+      f->skyColour[view] = ppu->cgram[first];
+      break;
+    }
     f->skyRows = d;
   }
+  if(emptyFound) f->haveSkyColour[view] = false;
+  if(plainFound) f->haveSkyColour[view] = true;
+  else if(!emptyFound && f->haveSkyColour[view]) {
+    // No plain row in reach, in a view whose sky is plain: a near object (the start banner)
+    // reaches the top of the view, and the art above it is not meant to be seen.
+    f->skyRows = 0;
+  }
+  f->skyFill = f->haveSkyColour[view] && !emptyFound;
 }
 
 // Another screen in widescreen: the picture in the middle, black at the sides.
