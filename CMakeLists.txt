@@ -242,6 +242,10 @@ if(TG_TEST_ROM)
     # High frame rate in 2 players: player 2's view mustn't move with player 1's input.
     add_test(NAME interp_2p_views COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/view_independence.py
       --bin $<TARGET_FILE:tg_headless> --rom ${TG_TEST_ROM} --inputs ${CMAKE_SOURCE_DIR}/tests/inputs)
+    # High frame rate: the in-between pictures keep the road's shape (no bent edges).
+    add_test(NAME interp_road_shape COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/interp_road_shape.py
+      --bin $<TARGET_FILE:tg_headless> --rom ${TG_TEST_ROM} --input ${CMAKE_SOURCE_DIR}/tests/inputs/race_1p.txt
+      --from 6000 --frames 6400)
   endif()
   if(Python3_FOUND AND CA65 AND LD65)
     add_test(NAME disasm_roundtrip COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/check_disasm.py
