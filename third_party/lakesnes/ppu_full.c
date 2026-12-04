@@ -810,7 +810,6 @@ static void blendObjects(const Ppu* c, const Ppu* p, float t, int16_t dx[128], i
     if(j == 128) continue;
     int mx = c->objAnchorX[k] - p->objAnchorX[j], my = c->objAnchorY[k] - p->objAnchorY[j];
     if(mx < -64 || mx > 64 || my < -64 || my > 64) continue;
-    if(getenv("TG_DBG") && row > 100) fprintf(stderr, "i%d id%04x k%d j%d x%d y%d mx%d my%d\n", i, id, k, j, c->oam[i*2]&0xff, c->oam[i*2]>>8, mx, my);
     dx[i] = (int16_t) -floorf((1 - t) * mx + 0.5f);
     dy[i] = (int16_t) -floorf((1 - t) * my + 0.5f);
   }
