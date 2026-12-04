@@ -80,9 +80,13 @@ struct Dsp {
   int8_t firValues[8];
   int16_t firBufferL[8];
   int16_t firBufferR[8];
-  // sample ring buffer (1024 samples, *2 for stereo)
-  int16_t sampleBuffer[0x400 * 2];
+  // sample ring buffer (4096 samples, *2 for stereo; a slow frame can make over 1024)
+  int16_t sampleBuffer[0x1000 * 2];
   uint16_t sampleOffset; // current offset in samplebuffer
+  // Top Gear port: where dsp_getSamples has read up to (in sampleCount's units), and the
+  // sampleCount it last read at.
+  double readPos;
+  uint32_t readAt;
   // Top Gear port: a second, music-only sound chip (see snes_setMusicKeep). In it, blend
   // is the full chip; the voices that chip keys on its own (sound effects) are mixed in.
   uint32_t sampleCount;
