@@ -33,6 +33,33 @@ static void dp8_set(TgRegs* r, uint16_t o, uint8_t v) { g_ram[(uint16_t) (r->d +
 
 int tg_port_race_frames = 3;
 bool tg_port_infinite_fuel;
+int16_t tg_port_analog_steer[2];
+
+int32_t tg_port_analog_limit(int player, int32_t now, int32_t released, int32_t full) {
+  if(player < 0 || player > 1) return now;
+  int32_t f = tg_port_analog_steer[player];
+  if(f < 0) f = -f;
+  if(f == 0 || f >= TG_ANALOG_FULL) return now;
+  int32_t cap = (int32_t) ((int64_t) full * f / TG_ANALOG_FULL);
+  // The word turning the other way from the stick: the original's own turn brings it over.
+  if(now != 0 && (now < 0) != (tg_port_analog_steer[player] < 0)) return now;
+  int32_t m = now < 0 ? -now : now;
+  if(m <= cap) return now;
+  // Over the cap: keep what letting go would have left (same side, no more than now), but
+  // at least the cap.
+  int32_t r = (released < 0) == (now < 0) ? (released < 0 ? -released : released) : 0;
+  int32_t keep = r < m ? r : m;
+  if(keep < cap) keep = cap;
+  return now < 0 ? -keep : keep;
+}
+
+int32_t tg_port_analog_scale(int player, int32_t v) {
+  if(player < 0 || player > 1) return v;
+  int32_t f = tg_port_analog_steer[player];
+  if(f < 0) f = -f;
+  if(f == 0 || f >= TG_ANALOG_FULL) return v;
+  return (int32_t) ((int64_t) v * f / TG_ANALOG_FULL);
+}
 
 // Routines in other banks, whose calls to original code are in their bank.
 static void in_bank(uint8_t bank, void (*fn)(TgRegs*), TgRegs* r) {

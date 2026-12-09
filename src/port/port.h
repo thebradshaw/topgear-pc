@@ -192,6 +192,23 @@ static inline uint16_t tg_port_smooth_step(int16_t* carry, uint16_t step) {
 // the computer drives use fuel as usual.
 extern bool tg_port_infinite_fuel;
 
+// Analog steering (an enhancement, off by default): each player's wheel or stick angle,
+// -4096 (full left) .. +4096 (full right); 0 when the player isn't steering with one (the
+// original's digital steering then runs untouched). The frontend holds LEFT or RIGHT while
+// the value isn't 0, so the original's steering code still runs; each game's steering then
+// caps the steering word at the stick's share of full lock (drive.c, port2/drive.c,
+// port3/engine.c). Full lock (4096) never caps, so it steers exactly like the button.
+// In all three games a positive steering word turns right.
+#define TG_ANALOG_FULL 4096
+extern int16_t tg_port_analog_steer[2];
+// The steering word after this update's turn (now), capped at the player's share of full
+// (the word's full-lock size). released is what the word would have been with the button
+// let go: a word over the cap (the stick just eased off) settles at the original's own
+// rate, never past the cap. Returns now when the player has no analog value.
+int32_t tg_port_analog_limit(int player, int32_t now, int32_t released, int32_t full);
+// The player's analog share 0..4096 of something the original does in full while turning.
+int32_t tg_port_analog_scale(int player, int32_t v);
+
 // Counts the race's top-of-frame interrupts (RaceIrqTop): changes every frame of a race.
 extern uint32_t tg_port_race_irqs;
 // Top Gear 2 and 3000: counts of each player's knocks and nitro bursts, for controller rumble.

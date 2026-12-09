@@ -681,6 +681,7 @@ static void drive_steer(const Driver* d, uint16_t y) {
     y = (uint16_t) (f + ram16(d->gear_tab));
     x = (uint16_t) ((x & 0xFFF0) | f);
     uint16_t turn = tab16((uint16_t) (0x9AC3 + y));
+    uint16_t steer_was = ram16(d->steer), drift_was = ram16(d->drift);
     if(ram16(d->steer_plus) & dp16(d->held)) {
       if(ram16(d->speed) < 0x0280) {
         uint16_t a = (uint16_t) ((turn << 1) + ram16(d->steer));
@@ -704,6 +705,14 @@ static void drive_steer(const Driver* d, uint16_t y) {
     uint16_t grip = tab16((uint16_t) (0x9B01 + y));
     ram16_set(d->drift, settle(ram16(d->drift), grip));
     uint16_t a = settle(ram16(d->steer), grip);
+    if(tg_port_analog_steer[d == &kDrivers[1]]) {
+      // Analog steering: the angle stops at the stick's share of full lock ($51FF less the
+      // grip is as far as the button takes it).
+      int p = d == &kDrivers[1];
+      a = (uint16_t) tg_port_analog_limit(p, (int16_t) a, (int16_t) settle(steer_was, grip), 0x5200);
+      ram16_set(d->drift, (uint16_t) tg_port_analog_limit(p, (int16_t) ram16(d->drift),
+                                                          (int16_t) settle(drift_was, grip), 0x5200));
+    }
     ram16_set(d->steer, a);
     x = swap(a);
     if(x == 0) ram16_set(d->skid, 0);

@@ -105,6 +105,10 @@ int tg_game_port_report(TgGame* game, FILE* f);
 // Infinite fuel (a cheat, off by default, all three games): the players' cars never use
 // fuel; the tank keeps what it held. Only the C port's race code has it (not --original).
 void tg_game_set_infinite_fuel(TgGame* game, bool on);
+// Analog steering (an enhancement, all three games): player 1 or 2's wheel or stick angle,
+// -4096 (full left) .. 4096 (full right), 0 for none; hold LEFT or RIGHT with it. Only the
+// C port's race code has it.
+void tg_game_set_analog_steer(TgGame* game, int player, int value);
 
 const uint8_t* tg_game_wram(const TgGame* game);  // 128 KiB
 // Top Gear 2 only: keeps the music playing under the sound effects (a second, music-only

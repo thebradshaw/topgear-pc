@@ -10,6 +10,7 @@
 #include "rom.h"
 #include "sha256.h"
 #include "wheel.h"
+#include "port/port.h"
 
 static int failures = 0;
 
@@ -153,6 +154,19 @@ static void testWheel(void) {
   CHECK(tg_wheel_frame(&c, &s, &in, &g, NULL) == TG_BTN_DOWN);
   in.hat = 0;
 
+  // Analog steering: the direction held every frame from just past the dead zone, the angle out.
+  c.analog = true;
+  tg_wheel_reset(&s);
+  in.axis[0] = (int16_t) (-32768 * (0.02 + 0.23 * 0.5));
+  for(int i = 0; i < 6; i++) CHECK(tg_wheel_frame(&c, &s, &in, &g, NULL) == TG_BTN_LEFT);
+  CHECK(s.analog < -1900 && s.analog > -2200);
+  in.axis[0] = 32767;
+  CHECK(tg_wheel_frame(&c, &s, &in, &g, NULL) == TG_BTN_RIGHT && s.analog == 4096);
+  in.axis[0] = 300;
+  CHECK(tg_wheel_frame(&c, &s, &in, &g, NULL) == 0 && s.analog == 0);
+  in.axis[0] = 0;
+  c.analog = false;
+
   // Combined pedals: one axis resting in the middle, gas one way and brake the other.
   CHECK(tg_wheel_parse_config(&c, "gas_axis 1 -\nbrake_axis 1 +\n") == 2);
   tg_wheel_reset(&s);
@@ -176,10 +190,30 @@ static void testWheel(void) {
   CHECK(memcmp(&back, &c, sizeof c) == 0);
 }
 
+// Analog steering's cap: the stick's share of full lock, eased off at the original's rate.
+static void testAnalogLimit(void) {
+  tg_port_analog_steer[0] = 0;
+  CHECK(tg_port_analog_limit(0, 0x4CFF, 0x4000, 0x5200) == 0x4CFF);  // no stick: untouched
+  tg_port_analog_steer[0] = 2048;                                      // half right
+  CHECK(tg_port_analog_limit(0, 0x1C00, 0x0E00, 0x5200) == 0x1C00);  // under the cap
+  CHECK(tg_port_analog_limit(0, 0x3000, 0x0E00, 0x5200) == 0x2900);  // stops at the cap
+  CHECK(tg_port_analog_limit(0, 0x4D00, 0x4800, 0x5200) == 0x4800);  // eases back like letting go
+  CHECK(tg_port_analog_limit(0, -0x3000, -0x2000, 0x5200) == -0x3000);  // turning over: untouched
+  tg_port_analog_steer[0] = -1024;                                     // a quarter left
+  CHECK(tg_port_analog_limit(0, -0x3000, -0x0800, 0x5200) == -0x1480);
+  tg_port_analog_steer[0] = 4096;                                      // full lock: the button
+  CHECK(tg_port_analog_limit(0, 0x4CFF, 0, 0x5200) == 0x4CFF);
+  tg_port_analog_steer[0] = 2048;
+  CHECK(tg_port_analog_scale(0, 0x100) == 0x80);
+  tg_port_analog_steer[0] = 0;
+  CHECK(tg_port_analog_scale(0, 0x100) == 0x100);
+}
+
 int main(int argc, char** argv) {
   testSha256();
   testButtons();
   testWheel();
+  testAnalogLimit();
   testLengths();
   if(argc == 3 && strcmp(argv[1], "--rom") == 0) testBoot(argv[2]);
   if(failures) {

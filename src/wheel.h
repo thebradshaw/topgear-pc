@@ -5,7 +5,8 @@
 // The SNES games only know buttons, so:
 // - steering past the dead zone presses LEFT or RIGHT for a share of the time that grows
 //   with the angle (full lock and beyond: held all the time). The share is decided for
-//   3-frame slots, the original race's update rate, so every race update sees a fair sample;
+//   3-frame slots, the original race's update rate, so every race update sees a fair sample.
+//   With analog steering on, the button is held instead and the angle goes to the game;
 // - each pedal past its press point holds the game's own accelerate or brake button;
 // - the gear paddles and the nitro button press the game's own buttons for those.
 //
@@ -61,6 +62,7 @@ typedef struct {
   uint16_t button_snes[TG_WHEEL_BUTTONS]; // TG_BTN_* each wheel button presses
   uint8_t button_act[TG_WHEEL_BUTTONS];   // TgWheelAction each wheel button does
   bool hat_dpad;                          // the wheel's D-pad works as the SNES D-pad
+  bool analog;                            // analog steering (not in wheel.txt; the frontend's option)
 } TgWheelConfig;
 
 void tg_wheel_default_config(TgWheelConfig* c);
@@ -83,6 +85,7 @@ typedef struct {
   int16_t rest[TG_WHEEL_AXES];  // pedals: the value at rest, once known
   bool rest_known[TG_WHEEL_AXES];
   bool menu_was_down;
+  int16_t analog;            // analog steering: the angle, -4096 .. 4096 (0: centred)
 } TgWheelState;
 
 void tg_wheel_reset(TgWheelState* s);
@@ -93,7 +96,9 @@ float tg_wheel_steer(const TgWheelConfig* c, const TgWheelInput* in);
 float tg_wheel_pedal(const TgWheelConfig* c, TgWheelState* s, const TgWheelInput* in, int axis, int dir);
 
 // This frame's SNES buttons (TG_BTN_*) from the wheel. menu_open is set when the wheel's
-// menu button went down this frame.
+// menu button went down this frame. With c->analog, steering instead holds LEFT or RIGHT
+// whenever the wheel is past the dead zone, and s->analog is the angle for the games'
+// analog steering (game.h tg_game_set_analog_steer).
 uint16_t tg_wheel_frame(const TgWheelConfig* c, TgWheelState* s, const TgWheelInput* in,
                         const TgWheelGameButtons* game, bool* menu_open);
 
