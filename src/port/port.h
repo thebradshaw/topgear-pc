@@ -45,6 +45,10 @@ uint8_t tg_pull8(void);
 void tg_call_jsl(TgRegs* r, uint32_t target, uint16_t ret, uint8_t mx);
 // CLI: lets IRQs in.
 void tg_cpu_cli(void);
+// An NMI the CPU hasn't taken yet. C code that turns NMIs on ($4200) while the vblank flag
+// is still up raises one at once, as the hardware does, but the CPU only takes it at the
+// next wait, where the original would already have run it.
+bool tg_cpu_nmi_pending(void);
 // SEI: keeps them out.
 void tg_cpu_sei(void);
 // For a TG_CALL_NONE routine that does end: the original code it jumps to when it
