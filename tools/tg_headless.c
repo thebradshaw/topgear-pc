@@ -215,6 +215,8 @@ int main(int argc, char** argv) {
     if(script.sideBySide != tg_port_side_by_side) tg_game_set_side_by_side(game, script.sideBySide);
     if(script.ghost != tg_port_ghost) tg_game_set_ghost(game, script.ghost);
     tg_game_set_infinite_fuel(game, script.infiniteFuel);
+    tg_game_set_analog_steer(game, 1, script.steer[1]);
+    tg_game_set_analog_steer(game, 2, script.steer[2]);
     tg_game_set_input(game, 1, script.state[1]);
     tg_game_set_input(game, 2, script.state[2]);
     if(frame == traceFrame && traceOut) {

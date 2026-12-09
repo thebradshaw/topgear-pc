@@ -99,6 +99,11 @@ static struct {
   bool recordedGhost;
   bool infiniteFuel;  // cheat: the players' cars never use fuel (Tab menu, --infinite-fuel)
   bool recordedInfiniteFuel;
+  // Analog steering (Tab menu, --analog-steer): the wheel's angle or a gamepad's left stick
+  // turns by as much as it's pushed, not the original's all-or-nothing LEFT/RIGHT.
+  bool analogSteer;
+  int16_t analog[3];  // this frame's angle for players 1 and 2 (-4096 .. 4096, 0: none)
+  int16_t recordedAnalog[3];
   char ghostPath[2400];  // where the best races are kept; empty when there is nowhere
   bool autoSave;  // enhancement: countries reached are remembered between sessions (Shift+F1, --auto-save)
   uint8_t saved[3];  // the countries open at each skill level, as saved
@@ -254,6 +259,23 @@ static uint16_t keyToButton(SDL_Keycode key, int player) {
   return b;
 }
 
+// Analog steering from a gamepad's left stick: -4096 .. 4096, 0 inside the dead zone. A
+// gentle curve (power 1.5) gives finer control near the middle; the stick's outer edge is
+// full lock, exactly the original's button.
+static int16_t padAnalog(SDL_Gamepad* pad) {
+  if(pad == NULL) return 0;
+  float x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) / 32767.0f;
+  float a = SDL_fabsf(x);
+  const float dead = 0.15f, full = 0.92f;
+  if(a <= dead) return 0;
+  float t = (a - dead) / (full - dead);
+  if(t > 1) t = 1;
+  t = t * SDL_sqrtf(t);
+  int v = (int) (t * 4096.0f + 0.5f);
+  if(v < 1) v = 1;
+  return (int16_t) (x < 0 ? -v : v);
+}
+
 static uint16_t padButtons(SDL_Gamepad* pad) {
   if(pad == NULL) return 0;
   uint16_t b = 0;
@@ -263,8 +285,13 @@ static uint16_t padButtons(SDL_Gamepad* pad) {
   const Sint16 dead = 16000;
   Sint16 x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
   Sint16 y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
-  if(x < -dead) b |= TG_BTN_LEFT;
-  if(x > dead) b |= TG_BTN_RIGHT;
+  if(app.analogSteer && padAnalog(pad) != 0) {
+    // Analog steering: held from the stick's small dead zone on (the angle goes to the game).
+    b |= padAnalog(pad) < 0 ? TG_BTN_LEFT : TG_BTN_RIGHT;
+  } else if(!app.analogSteer) {
+    if(x < -dead) b |= TG_BTN_LEFT;
+    if(x > dead) b |= TG_BTN_RIGHT;
+  }
   if(y < -dead) b |= TG_BTN_UP;
   if(y > dead) b |= TG_BTN_DOWN;
   // Triggers double as shoulder buttons.
@@ -458,6 +485,7 @@ static uint16_t wheelButtons(void) {
   TgWheelGameButtons game;
   tg_wheel_game_buttons(app.gameId, tg_game_wram(app.game), &game);
   bool menuPressed = false;
+  app.wheelCfg.analog = app.analogSteer;
   uint16_t b = tg_wheel_frame(&app.wheelCfg, &app.wheelState, &in, &game, &menuPressed);
   if(menuPressed) openMenu();
   return b;
@@ -475,6 +503,7 @@ static const Setting kSettings[] = {
   {"tall_road", &app.tallRoad}, {"rival_view", &app.rivalView}, {"map_top", &app.mapTop}, {"speed_bottom", &app.speedBottom}, {"wide", &app.wide}, {"side_by_side", &app.sideBySide},
   {"ghost", &app.ghost}, {"auto_save", &app.autoSave}, {"high_fps", &app.highFps}, {"tv_colour", &app.tvColour},
   {"vsync", &app.vsync}, {"wheel", &app.wheelOn}, {"infinite_fuel", &app.infiniteFuel},
+  {"analog_steer", &app.analogSteer},
 };
 
 static void loadSettings(void) {
@@ -797,12 +826,25 @@ static void uploadPicture(void) {
 
 static void runFrame(int samples) {
   uint16_t input[3] = {0, app.keys[1] | padButtons(app.pads[0]) | wheelButtons(), app.keys[2] | padButtons(app.pads[1])};
+  // Analog steering: player 1's wheel (when turned) or first gamepad, player 2's gamepad.
+  app.analog[1] = app.analog[2] = 0;
+  if(app.analogSteer && app.wideOk) {
+    app.analog[1] = app.wheel && app.wheelState.analog ? app.wheelState.analog : padAnalog(app.pads[0]);
+    app.analog[2] = padAnalog(app.pads[1]);
+    for(int p = 1; p <= 2; p++) {
+      // A stick held one way while the keys press the other: the keys win.
+      uint16_t want = app.analog[p] < 0 ? TG_BTN_LEFT : TG_BTN_RIGHT;
+      if(app.analog[p] && (input[p] & (TG_BTN_LEFT | TG_BTN_RIGHT)) != want) app.analog[p] = 0;
+    }
+  }
   bool reset = app.resetRequested;
   app.resetRequested = false;
   if(app.replaying) {
     tg_input_script_advance(&app.replay, app.frame);
     input[1] = app.replay.state[1];
     input[2] = app.replay.state[2];
+    app.analog[1] = app.replay.steer[1];
+    app.analog[2] = app.replay.steer[2];
     reset = app.replay.resetPending;
     app.replay.resetPending = false;
     if(app.replay.smooth != app.smooth) { app.smooth = app.replay.smooth; updateTitle(); }
@@ -835,6 +877,8 @@ static void runFrame(int samples) {
     if(app.sideBySide != tg_port_side_by_side) tg_game_set_side_by_side(app.game, app.sideBySide);
   }
   tg_game_set_infinite_fuel(app.game, app.infiniteFuel && app.wideOk);
+  tg_game_set_analog_steer(app.game, 1, app.analog[1]);
+  tg_game_set_analog_steer(app.game, 2, app.analog[2]);
   tg2_autosave = app.autoSave && !app.replaying && app.gameId == TG_GAME_TOPGEAR2 && !app.original;
   if(app.record) {
     if(reset) fprintf(app.record, "%u reset\n", app.frame);
@@ -871,6 +915,11 @@ static void runFrame(int samples) {
       app.recordedInfiniteFuel = app.infiniteFuel;
     }
     for(int p = 1; p <= 2; p++) {
+      if(app.analog[p] != app.recordedAnalog[p]) {
+        // A percent with two decimals reads back as exactly this value.
+        fprintf(app.record, "%u steer %d %.2f\n", app.frame, p, app.analog[p] * 100.0 / 4096);
+        app.recordedAnalog[p] = app.analog[p];
+      }
       if(input[p] != app.recorded[p] || (app.frame == 0 && p == 1)) {
         char names[96];
         tg_format_buttons(input[p], names, sizeof(names));
@@ -955,7 +1004,7 @@ static void runFrame(int samples) {
 
 typedef enum {
   MI_RESUME, MI_ASPECT, MI_FILTER, MI_INTEGER, MI_FULLSCREEN, MI_WIDE, MI_FULLVIEW, MI_MAPPOS, MI_SPEEDPOS, MI_SIDE,
-  MI_COLOUR, MI_VSYNC, MI_SMOOTH, MI_HIGHFPS, MI_GHOST, MI_FUEL, MI_AUTOSAVE, MI_RUMBLE, MI_MUSIC, MI_WHEEL, MI_WHEELSET, MI_SWAP, MI_KEYS,
+  MI_COLOUR, MI_VSYNC, MI_SMOOTH, MI_HIGHFPS, MI_GHOST, MI_FUEL, MI_AUTOSAVE, MI_RUMBLE, MI_MUSIC, MI_ANALOG, MI_WHEEL, MI_WHEELSET, MI_SWAP, MI_KEYS,
   MI_KEYS2, MI_PADS, MI_RESET, MI_QUIT, MI_COUNT
 } MenuItem;
 
@@ -1089,6 +1138,7 @@ static void menuItemText(int i, char* out, size_t size) {
     case MI_COLOUR: snprintf(out, size, "Colours            %s", app.tvColour ? "as on a TV" : "exact"); break;
     case MI_RUMBLE: snprintf(out, size, "Rumble             %s", onOff(app.rumble)); break;
     case MI_MUSIC: snprintf(out, size, "Keep music whole   %s", app.keepMusicOk ? onOff(app.keepMusic) : "Top Gear 2 only"); break;
+    case MI_ANALOG: snprintf(out, size, "Analog steering    %s", app.wideOk ? onOff(app.analogSteer) : "not with --original"); break;
     case MI_WHEEL: snprintf(out, size, "Racing wheel       %s", app.wheelOn ? (app.wheel ? "on (experimental)" : "on, none found") : "off (experimental)"); break;
     case MI_WHEELSET: snprintf(out, size, "Racing wheel set-up..."); break;
     case MI_SWAP: snprintf(out, size, "Swap gamepads      P1: %s", app.pads[0] ? SDL_GetGamepadName(app.pads[0]) : "none"); break;
@@ -1245,6 +1295,7 @@ static void menuActivate(int dir) {
     case MI_FUEL: if(!locked && app.wideOk) { app.infiniteFuel = !app.infiniteFuel; updateTitle(); } break;
     case MI_AUTOSAVE: app.autoSave = !app.autoSave; updateTitle(); break;
     case MI_RUMBLE: app.rumble = !app.rumble; updateTitle(); break;
+    case MI_ANALOG: if(app.wideOk) { app.analogSteer = !app.analogSteer; saveSettings(); } break;
     case MI_WHEEL: setWheelOn(!app.wheelOn); saveSettings(); break;
     case MI_WHEELSET: menu.page = 4; menu.sel = WI_NAME; menu.learn = -1; break;
     case MI_MUSIC:
@@ -1461,6 +1512,7 @@ int main(int argc, char** argv) {
     else if(strcmp(argv[i], "--side-by-side") == 0) app.sideBySide = true;
     else if(strcmp(argv[i], "--ghost") == 0) app.ghost = true;
     else if(strcmp(argv[i], "--infinite-fuel") == 0) app.infiniteFuel = true;
+    else if(strcmp(argv[i], "--analog-steer") == 0) app.analogSteer = true;
     else if(strcmp(argv[i], "--auto-save") == 0) app.autoSave = true;
     else if(strcmp(argv[i], "--tv-colour") == 0) app.tvColour = true;
     else if(strcmp(argv[i], "--high-fps") == 0) app.highFps = app.smooth = true;

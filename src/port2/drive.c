@@ -1107,6 +1107,8 @@ drag_done:
     }
   }
   // Steering left ($82) and right ($84).
+  int32_t released = (int32_t) ((uint32_t) z(0x39) << 8 | zb(0x38));  // analog steering
+  released = (int32_t) ((uint32_t) released << 8) >> 8;
   if(w(0x0028) & z(0x82)) {
     m7a((uint16_t) (absw(z(0xD0)) >> 2));
     m7b(0x1A);
@@ -1130,6 +1132,7 @@ drag_done:
         e = (uint16_t) (e << 1);
       }
       ram16_set(DPB + 0xDE, e);
+      p = (uint16_t) tg_port_analog_scale(g_p2, p);  // analog steering: a share of the slide
       uint16_t b = (uint16_t) (p + z(0x48));
       if(!lt(b, 0x7000)) b = 0x7000;
       zs(0x48, b);
@@ -1161,6 +1164,7 @@ drag_done:
         e = (uint16_t) (e << 1);
       }
       ram16_set(DPB + 0xDE, e);
+      p = (uint16_t) tg_port_analog_scale(g_p2, p);  // analog steering: a share of the slide
       p = (uint16_t) ~p;
       uint16_t b = (uint16_t) (p + z(0x48) + 1);
       if(lt(b, 0x9000)) b = 0x9000;
@@ -1211,6 +1215,18 @@ drag_done:
     } else {
       a = (uint16_t) (0 - a);
       if(!lt(a, rd16(0x2135))) zs(0x39, (uint16_t) (0 - rd16(0x2135)));
+    }
+    if(tg_port_analog_steer[g_p2]) {
+      // Analog steering: the stick's share of the lock this speed allows ($7F at most).
+      uint16_t lock = rd16(0x2135);
+      if(neg(lock) || !lt(lock, 0x007F)) lock = 0x007F;
+      int32_t now = (int32_t) ((uint32_t) z(0x39) << 8 | zb(0x38));
+      now = (int32_t) ((uint32_t) now << 8) >> 8;
+      int32_t v = tg_port_analog_limit(g_p2, now, released, (int32_t) lock << 8 | 0xFF);
+      if(v != now) {
+        zbs(0x38, (uint8_t) v);
+        zs(0x39, (uint16_t) (v >> 8));
+      }
     }
   }
   {

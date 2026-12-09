@@ -57,7 +57,7 @@ typedef struct {
 enum {
   O_FULLSCREEN, O_VSYNC, O_ASPECT, O_FILTER, O_INTEGER, O_COLOUR,
   O_WIDE, O_SIDE, O_FULLVIEW, O_MAP, O_SPEED,
-  O_SMOOTH, O_HIGHFPS, O_GHOST, O_AUTOSAVE, O_RUMBLE, O_MUSIC, O_WHEEL, O_FUEL, O_COUNT
+  O_SMOOTH, O_HIGHFPS, O_GHOST, O_AUTOSAVE, O_RUMBLE, O_MUSIC, O_WHEEL, O_ANALOG, O_FUEL, O_COUNT
 };
 
 static const Option kOptions[O_COUNT] = {
@@ -97,6 +97,8 @@ static const Option kOptions[O_COUNT] = {
    "In the original, sound effects take over parts of the music and leave gaps in it. This keeps every part of the music playing under them.", "Tab menu"},
   {"Experimental", "Racing wheel", "wheel", OPT_BOOL, {"Off", "On"}, 2,
    "Logitech G29 or similar: steering, pedals and gear paddles. Not yet tried on a real wheel. Set it up in the Tab menu.", "Tab menu"},
+  {NULL, "Analog steering", "analog_steer", OPT_BOOL, {"Off", "On"}, 2,
+   "The car turns by as much as you turn the wheel or push the gamepad's left stick, not the original's all-or-nothing left and right.", "Tab menu"},
   {"Cheats", "Infinite fuel", "infinite_fuel", OPT_BOOL, {"Off", "On"}, 2,
    "Your car never uses fuel, so you never need to stop in the pits. The tank stays as full as it started. Computer cars are unaffected.", "Tab menu"},
 };
@@ -150,7 +152,7 @@ static bool gameReady(int g) {
 // and keeping the music whole is Top Gear 2's.
 static bool optionShown(int i) {
   if(i == O_MUSIC) return L.game == TG_GAME_TOPGEAR2;
-  if(i == O_WHEEL) return true;  // all three games
+  if(i == O_WHEEL || i == O_ANALOG) return true;  // all three games
   if(L.game == TG_GAME_TOPGEAR2) return i != O_FULLVIEW && i != O_MAP && i != O_SPEED && i != O_HIGHFPS;
   if(L.game == TG_GAME_TOPGEAR3000) return i <= O_COLOUR || i == O_WIDE || i == O_SMOOTH || i == O_GHOST || i == O_RUMBLE || i == O_FUEL;
   return true;

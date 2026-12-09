@@ -255,9 +255,20 @@ uint16_t tg_wheel_frame(const TgWheelConfig* c, TgWheelState* s, const TgWheelIn
   if(tg_wheel_pedal(c, s, in, c->gas_axis, c->gas_dir) >= point) b |= game->gas;
   if(tg_wheel_pedal(c, s, in, c->brake_axis, c->brake_dir) >= point) b |= game->brake;
 
-  // Steering: a share of 3-frame slots, spread evenly (a running total of what's owed).
   float steer = tg_wheel_steer(c, in);
   uint16_t dir = steer < 0 ? TG_BTN_LEFT : steer > 0 ? TG_BTN_RIGHT : 0;
+  if(c->analog) {
+    // Analog steering: the button held, the angle to the game (full lock: exactly the button).
+    int v = (int) (steer * 4096.0f + (steer < 0 ? -0.5f : 0.5f));
+    if(dir && v == 0) v = steer < 0 ? -1 : 1;
+    s->analog = (int16_t) v;
+    s->steer_now = 0;
+    s->slot_frames = 0;
+    s->steer_acc = 0.25f;
+    return b | dir;
+  }
+  s->analog = 0;
+  // Steering: a share of 3-frame slots, spread evenly (a running total of what's owed).
   float share = steer < 0 ? -steer : steer;
   bool turned = dir != 0 && s->steer_now != 0 && s->steer_now != dir;
   if(dir == 0) {

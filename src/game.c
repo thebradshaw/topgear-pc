@@ -226,6 +226,14 @@ void tg_game_set_infinite_fuel(TgGame* game, bool on) {
   tg_port_infinite_fuel = on;
 }
 
+void tg_game_set_analog_steer(TgGame* game, int player, int value) {
+  (void) game;
+  if(player < 1 || player > 2) return;
+  if(value < -TG_ANALOG_FULL) value = -TG_ANALOG_FULL;
+  if(value > TG_ANALOG_FULL) value = TG_ANALOG_FULL;
+  tg_port_analog_steer[player - 1] = (int16_t) value;
+}
+
 bool tg_game_ghosts_changed(TgGame* game) {
   (void) game;
   bool c = tg_port_ghosts_changed;
