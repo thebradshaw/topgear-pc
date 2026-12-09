@@ -318,9 +318,12 @@ void Tg2FinishOam(TgRegs* r) {
   r->n = (r->db & 0x80) != 0;
   r->z = r->db == 0;
   if(tg_port_wide_margin || tg_port_ghost || tg_port_interp) {
-    // The entries no object drew this frame (the HUD's, wherever their buffer) are not
-    // the road's.
-    for(uint16_t a = 0; a < 0x2000; a++) {
+    // The entries of this buffer (its 128 slots and their high copies) that no object
+    // drew this frame are the HUD's, not the road's. Only this buffer: in a 2-player race
+    // each view has its own, finished one after the other, and clearing the other view's
+    // marks made its cars HUD sprites (widescreen side by side drew them in the HUD).
+    for(uint16_t i = 0; i < 0x400; i++) {
+      uint16_t a = (uint16_t) ((t + i) & 0x1FFF);
       if(g_mark[a] != g_stamp) {
         tg_port_obj_grounds[a] = TG_NO_GROUND;
         tg_port_obj_flags[a] = 0;

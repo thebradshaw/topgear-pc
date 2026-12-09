@@ -238,5 +238,6 @@ int ppu_fullMapRow(Ppu* ppu, int row);
 int ppu_fullViewOff(Ppu* ppu);
 int ppu_objSize(Ppu* ppu, int i);
 bool ppu_bgOpaque(Ppu* ppu, int layer, int x, int line);
+int ppu_bgPixel(Ppu* ppu, int layer, int x, int line);
 
 #endif

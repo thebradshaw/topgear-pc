@@ -11,6 +11,23 @@
 
 uint8_t tg3_race_flags = 1;  // the PPU flags of this race's frames (road.c)
 
+// The NMI sends the dashboard's numbers (bit 2 of $B8) only in a vblank with no picture.
+// At the original's pace there are free ones; with smooth motion in a 2-player race (a
+// picture every 2 frames, one view a vblank since Tg3TopViewWait2P) there are none, and the
+// speed, time and lap would never change. So then every other update waits for them too
+// (one frame more): the race moves 2.5 frames an update instead of 3.
+static bool dashboard2P(void) {
+  static bool turn;
+  if(tg_port_race_frames >= 3 || !(ram16(0x00B8) & 4)) return true;
+  if(!turn) {
+    turn = true;
+    return true;
+  }
+  if(ram16(0x00B8) & 5) return false;  // the top picture, then the numbers
+  turn = false;
+  return true;
+}
+
 // Top Gear 3000's own code doesn't allow for a step of one frame (its timer and some of its
 // tables start at two), so smooth motion here is every second frame.
 static void pace(TgRegs* r, uint16_t bit, uint16_t resume) {
@@ -20,7 +37,8 @@ static void pace(TgRegs* r, uint16_t bit, uint16_t resume) {
     // frame too (the picture built before the wait keeps its PPU_NEW_PICTURE).
     if(tg_port_wide_margin || tg_port_interp) tg_port_race_frame |= tg3_race_flags;
     uint16_t b8 = ram16(0x00B8);
-    if(!(b8 & bit) && ram16(0x00BA) >= frames) {
+    if(!(b8 & bit) && ram16(0x00BA) >= frames && (bit != 2 || dashboard2P())) {
+      b8 = ram16(0x00B8);
       r->a = bit;
       r->z = true;  // BIT $B8
       r->n = (b8 & 0x8000) != 0;
@@ -38,3 +56,28 @@ void Tg3RacePace(TgRegs* r) { pace(r, 1, 0x865B); }
 
 // $02:8C48: the same in the 2-player loop, which waits for the bottom half's picture (bit 1).
 void Tg3RacePace2P(TgRegs* r) { pace(r, 2, 0x8C50); }
+
+// $02:8C37: in the 2-player loop, after the bottom view's picture is marked ready (bit 1),
+// the wait for the NMI to take the last top one (bit 0) before the top view is built. The
+// original takes so long building the top view that the NMI always sends the bottom
+// picture on its own first; in C the top one would be ready by the same vblank, and both
+// views' uploads (some 6 KB of scenery tiles) don't fit in one: the top lines of the next
+// picture were drawn before its colours and sprites arrived, a flicker every race update.
+// So this also waits for the bottom picture to go.
+void Tg3TopViewWait2P(TgRegs* r) {
+  for(;;) {
+    if(tg_port_wide_margin || tg_port_interp) tg_port_race_frame |= tg3_race_flags;
+    uint16_t b8 = ram16(0x00B8);
+    if(!(b8 & 3)) {
+      r->a = 1;
+      r->z = true;  // BIT $B8
+      r->n = (b8 & 0x8000) != 0;
+      r->v = (b8 & 0x4000) != 0;
+      break;
+    }
+    tg_port_wait();
+  }
+  uint8_t k = tg_port_set_bank(0);
+  tg_port_set_bank(k);
+  tg_port_leave((uint32_t) k << 16 | 0x8C3F);
+}
