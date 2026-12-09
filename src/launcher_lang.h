@@ -26,6 +26,7 @@ static const char* const kPortuguese[][2] = {
   {"Rumble", "Vibração"},
   {"Keep music whole", "Música completa"},
   {"Racing wheel", "Volante"},
+  {"Analog steering", "Direção analógica"},
   {"Cheats", "Trapaças"},
   {"Infinite fuel", "Combustível infinito"},
   {"Off", "Desligado"},
@@ -78,6 +79,10 @@ static const char* const kPortuguese[][2] = {
    "No original, os efeitos sonoros tomam partes da música e deixam buracos nela. Isto mantém todas as partes da música tocando por baixo deles."},
   {"Logitech G29 or similar: steering, pedals and gear paddles. Not yet tried on a real wheel. Set it up in the Tab menu.",
    "Logitech G29 ou similar: direção, pedais e borboletas de câmbio. Ainda não testado num volante de verdade. Configure no menu Tab."},
+  {"In 1-player races the road is drawn twice as tall, as if seen from higher up: more road ahead, less sky. Your car and the dashboard stay where they are.",
+   "Em corridas de 1 jogador a pista fica duas vezes mais alta, como vista de cima: mais pista à frente, menos céu. Seu carro e o painel ficam no lugar."},
+  {"The car turns by as much as you turn the wheel or push the gamepad's left stick, not the original's all-or-nothing left and right.",
+   "O carro vira tanto quanto você gira o volante ou empurra o analógico esquerdo do controle, em vez do tudo-ou-nada do original."},
   {"Your car never uses fuel, so you never need to stop in the pits. The tank stays as full as it started. Computer cars are unaffected.",
    "O seu carro nunca gasta combustível, então você nunca precisa parar no pit. O tanque fica tão cheio quanto começou. Os carros do computador não mudam."},
 
