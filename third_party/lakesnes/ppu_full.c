@@ -1104,13 +1104,23 @@ static void composeTall(Ppu* ppu, PpuFullView* f, int m) {
       ground[i] = oy + ppu_objSize(ppu, i);
     }
     if(ppu->objGroundOrder) {
+      // Behind a hill, the object's part below the crest is covered: a cover sprite (behind
+      // the backgrounds, priority 0) earlier in the list hides it, and the road shows
+      // there. Such an object is seen over the crest, so it moves with the cover's top.
       int low[128];
       for(int i = 0; i < 128; i++) {
         low[i] = ground[i];
         if(ground[i] == PPU_NO_GROUND) continue;
+        int cover = PPU_NO_GROUND;
         for(int j = 0; j < 128; j++) {
-          if(ground[j] != PPU_NO_GROUND && s->objGround[j] == s->objGround[i] && ground[j] > low[i]) low[i] = ground[j];
+          if(ground[j] == PPU_NO_GROUND || s->objGround[j] != s->objGround[i]) continue;
+          if(ground[j] > low[i]) low[i] = ground[j];
+          if(((s->oam[j * 2 + 1] >> 12) & 3) == 0) {
+            int top = ground[j] - ppu_objSize(ppu, j);
+            if(cover == PPU_NO_GROUND || top < cover) cover = top;
+          }
         }
+        if(cover != PPU_NO_GROUND) low[i] = cover;
       }
       memcpy(ground, low, sizeof(ground));
     }
