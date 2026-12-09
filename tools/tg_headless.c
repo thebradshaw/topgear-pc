@@ -215,7 +215,30 @@ int main(int argc, char** argv) {
     if(script.sideBySide != tg_port_side_by_side) tg_game_set_side_by_side(game, script.sideBySide);
     if(script.ghost != tg_port_ghost) tg_game_set_ghost(game, script.ghost);
     tg_game_set_infinite_fuel(game, script.infiniteFuel);
-    tg_game_set_input(game, 1, script.state[1]);
+    {
+      // TG_AUTOSTEER=F (Top Gear 2, for measuring handling): from frame F, player 1 steers
+      // to keep the car near the middle of the road (bang-bang with a dead band, looking at
+      // the lateral position $0206:$0204 and its change).
+      static int32_t lastLat;
+      static uint16_t held;
+      uint16_t pad = script.state[1];
+      long every = getenv("TG_AUTOSTEER_HOLD") ? atol(getenv("TG_AUTOSTEER_HOLD")) : 1;
+      if(getenv("TG_AUTOSTEER") && frame >= atol(getenv("TG_AUTOSTEER")) && frame % every) {
+        pad = (uint16_t) ((pad & ~(TG_BTN_LEFT | TG_BTN_RIGHT)) | held);
+      } else if(getenv("TG_AUTOSTEER") && frame >= atol(getenv("TG_AUTOSTEER"))) {
+        const uint8_t* w = tg_game_wram(game);
+        int32_t lat = (int32_t) ((uint32_t) (w[0x0206] | w[0x0207] << 8) << 16 | (w[0x0204] | w[0x0205] << 8));
+        int32_t vel = (lat - lastLat) / (int32_t) every;
+        lastLat = lat;
+        int32_t aim = lat / 64 + vel / 2;  // in units of 1/1024 of the half road
+        double band = getenv("TG_AUTOSTEER_BAND") ? atof(getenv("TG_AUTOSTEER_BAND")) : 0.1;
+        pad &= (uint16_t) ~(TG_BTN_LEFT | TG_BTN_RIGHT);
+        if(aim > (int32_t) (band * 1024)) pad |= getenv("TG_AUTOSTEER_FLIP") ? TG_BTN_RIGHT : TG_BTN_LEFT;
+        else if(aim < -(int32_t) (band * 1024)) pad |= getenv("TG_AUTOSTEER_FLIP") ? TG_BTN_LEFT : TG_BTN_RIGHT;
+        held = pad & (TG_BTN_LEFT | TG_BTN_RIGHT);
+      }
+      tg_game_set_input(game, 1, pad);
+    }
     tg_game_set_input(game, 2, script.state[2]);
     if(frame == traceFrame && traceOut) {
       trace = fopen(traceOut, "w");
@@ -250,7 +273,7 @@ int main(int argc, char** argv) {
       const uint8_t* w = tg_game_wram(game);
       printf("frame %ld word %04lX = %04X\n", frame, watchWord, w[watchWord & 0x1FFFF] | w[(watchWord + 1) & 0x1FFFF] << 8);
     }
-    if(getenv("TG_WATCH") && frame % 60 == 0) {  // TG_WATCH=1ECE,FAD3: these WRAM words once a second
+    if(getenv("TG_WATCH") && frame % (getenv("TG_WATCH_EVERY") ? atol(getenv("TG_WATCH_EVERY")) : 60) == 0) {  // TG_WATCH=1ECE,FAD3: these WRAM words once a second (TG_WATCH_EVERY=n: every n frames)
       const uint8_t* w = tg_game_wram(game);
       printf("frame %ld", frame);
       for(const char* c = getenv("TG_WATCH"); *c;) {
