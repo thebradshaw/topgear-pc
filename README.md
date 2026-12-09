@@ -50,9 +50,9 @@ The C races drop the original's slowdown and loading pauses: a race updates ever
 
 ## Playing
 
-Open `topgear-launcher.exe`, choose your ROM, set the options and press Start. The launcher has a page for each game (Top Gear, Top Gear 2 and Top Gear 3000, which also needs the 8 KB DSP-4 chip firmware, `dsp4.bin`). Any of those files chosen or dropped on the window is recognised and goes to its game's page, and files sitting next to the launcher are found on their own. It works with a mouse, the keyboard or a gamepad (D-pad to choose, A to change, L/R to switch games, Start to play), remembers the files, and keeps the options in the same `settings.txt` as the game, so the options menu (Tab) in the game still changes them. Each page shows only the options that game supports. The launcher speaks English or Brazilian Portuguese: click the US or Brazilian flag at the top right (or press Y on a gamepad, or L on the keyboard). The choice is remembered, and the first time it follows your computer's language.
+Open `topgear-launcher.exe`, choose your ROM, set the options and press Start. The launcher has a page for each game (Top Gear, Top Gear 2 and Top Gear 3000, which also needs the 8 KB DSP-4 chip firmware, `dsp4.bin`). Any of those files chosen or dropped on the window is recognised and goes to its game's page, and files sitting next to the launcher or in a `roms` folder beside it are found on their own, whatever they are called (they are recognised by their SHA-256 checksum, so the file picker is only needed for ROMs kept elsewhere). It works with a mouse, the keyboard or a gamepad (D-pad to choose, A to change, L/R to switch games, Start to play), remembers the files, and keeps the options in the same `settings.txt` as the game, so the options menu (Tab) in the game still changes them. Each page shows only the options that game supports. The launcher speaks English or Brazilian Portuguese: click the US or Brazilian flag at the top right (or press Y on a gamepad, or L on the keyboard). The choice is remembered, and the first time it follows your computer's language.
 
-You can also skip the launcher: put `Top Gear (USA).sfc` next to `topgear.exe`, or drag a ROM onto `topgear.exe` (or give its path on the command line). For Top Gear 3000, put `dsp4.bin` next to the ROM or `topgear.exe`, or pass `--dsp <file>`.
+You can also skip the launcher: put `Top Gear (USA).sfc` next to `topgear.exe` or in its `roms` folder, or drag a ROM onto `topgear.exe` (or give its path on the command line). For Top Gear 3000, put `dsp4.bin` next to the ROM or `topgear.exe`, or pass `--dsp <file>`.
 
 | Action | Keyboard | Gamepad |
 |---|---|---|
@@ -82,9 +82,11 @@ The first gamepad is player 1 and the second is player 2 (the options menu can s
 | Tab menu | Keep music whole (Top Gear 2): in the original, sound effects take over voices of the music, which drop out until their next note. This runs a second copy of the sound chip that plays only the music and mixes the effects in from the real one, so the music plays on under them (off by default; also `--keep-music`) |
 | Tab menu | Racing wheel (experimental, all three games): a Logitech G29 through DirectInput, or a similar wheel, drives player 1. See below (off by default; also `--wheel`) |
 | Tab menu | Infinite fuel (cheat, all three games): your car never uses fuel, so you never have to stop in the pits. The tank stays as full as it started, and computer cars use fuel as usual. Not available with `--original` (off by default; also `--infinite-fuel`) |
-| F1 | Ghost car: in 1-player races, your best finished race on each course is replayed as a see-through car you can race against. Best races are saved as `ghosts.bin`, `ghosts2.bin` and `ghosts3.bin` (one for each game) in the settings folder (`%APPDATA%\topgear-pc\Top Gear`) as soon as you set one (off by default; also `--ghost`) |
+| F1 | Ghost car: in 1-player races, your best finished race on each course is replayed as a see-through car you can race against. Best races are saved as `ghosts.bin`, `ghosts2.bin` and `ghosts3.bin` (one for each game) next to `topgear.exe` as soon as you set one (off by default; also `--ghost`) |
 
-Your choices for these keys are remembered between sessions in `settings.txt` in the settings folder (`%APPDATA%\topgear-pc\Top Gear`).
+Your choices for these keys are remembered between sessions in `settings.txt` next to `topgear.exe`.
+
+**Portable:** everything the launcher and game write (`settings.txt`, `launcher.txt`, `progress.txt`, `password2.txt`, ghosts, `controls.txt`, `wheel.txt`, `recordings/`) stays in the game folder, so the folder can be copied to another PC or a USB stick as is. ROMs inside the folder are remembered by relative path. Files an older version left in `%APPDATA%\topgear-pc\Top Gear` are moved over the first time. Only if the game folder can't be written to (for example under Program Files) does it fall back to that AppData folder.
 
 ### Racing wheel (experimental)
 

@@ -15,6 +15,7 @@
 #include "input_script.h"
 #include "port/port.h"
 #include "rom.h"
+#include "paths.h"
 #include "sha256.h"
 #include "wheel.h"
 
@@ -120,9 +121,11 @@ static bool findRom(const char* romArg, TgRom* rom, char* message, size_t messag
     return false;
   }
   const char* base = SDL_GetBasePath();
-  for(size_t i = 0; i < SDL_arraysize(defaultRomNames); i++) {
+  // Next to the program, then in its roms folder.
+  for(size_t i = 0; i < 2 * SDL_arraysize(defaultRomNames); i++) {
     char path[2048];
-    snprintf(path, sizeof(path), "%s%s", base ? base : "", defaultRomNames[i]);
+    snprintf(path, sizeof(path), "%s%s%s", base ? base : "", i < SDL_arraysize(defaultRomNames) ? "" : "roms/",
+             defaultRomNames[i % SDL_arraysize(defaultRomNames)]);
     TgRomStatus status = tg_rom_load_any(path, rom);
     if(status == TG_ROM_OK) return true;
     if(status != TG_ROM_NOT_FOUND) {
@@ -141,7 +144,7 @@ static bool findRom(const char* romArg, TgRom* rom, char* message, size_t messag
 
 // Top Gear 3000's DSP-4 firmware: the file given with --dsp, else dsp4.bin next to the ROM given, or next to the program.
 static bool loadDspFirmware(const char* romArg, const char* dspArg) {
-  char paths[3][2048];
+  char paths[4][2048];
   int n = 0;
   if(dspArg) snprintf(paths[n++], sizeof(paths[0]), "%s", dspArg);
   if(romArg) {
@@ -153,6 +156,7 @@ static bool loadDspFirmware(const char* romArg, const char* dspArg) {
   }
   const char* base = SDL_GetBasePath();
   snprintf(paths[n++], sizeof(paths[0]), "%sdsp4.bin", base ? base : "");
+  snprintf(paths[n++], sizeof(paths[0]), "%sroms/dsp4.bin", base ? base : "");
   for(int i = 0; i < n; i++) {
     size_t size = 0;
     void* data = SDL_LoadFile(paths[i], &size);
@@ -233,9 +237,8 @@ static void parseControls(const char* text) {
 }
 
 static void loadControls(void) {
-  const char* base = SDL_GetBasePath();
   char path[2048];
-  snprintf(path, sizeof(path), "%scontrols.txt", base ? base : "");
+  if(!tg_data_path(path, sizeof(path), "controls.txt")) { parseControls(kDefaultControls); return; }
   size_t size;
   char* text = SDL_LoadFile(path, &size);
   if(text) {
@@ -320,8 +323,7 @@ static void saveWheelConfig(void) {
 
 static void loadWheelConfig(void) {
   tg_wheel_default_config(&app.wheelCfg);
-  const char* base = SDL_GetBasePath();
-  snprintf(app.wheelPath, sizeof(app.wheelPath), "%swheel.txt", base ? base : "");
+  tg_data_path(app.wheelPath, sizeof(app.wheelPath), "wheel.txt");
   char* text = SDL_LoadFile(app.wheelPath, NULL);
   if(text) {
     tg_wheel_parse_config(&app.wheelCfg, text);
@@ -627,16 +629,8 @@ static void present(void) {
 }
 
 static void startRecording(void) {
-  const char* base = SDL_GetBasePath();
   char dir[2048];
-  snprintf(dir, sizeof(dir), "%srecordings", base ? base : "");
-  if(!SDL_CreateDirectory(dir)) {
-    char* pref = SDL_GetPrefPath("topgear-pc", "Top Gear");
-    if(pref == NULL) return;
-    snprintf(dir, sizeof(dir), "%srecordings", pref);
-    SDL_free(pref);
-    if(!SDL_CreateDirectory(dir)) return;
-  }
+  if(!tg_data_path(dir, sizeof(dir), "recordings") || !SDL_CreateDirectory(dir)) return;
   SDL_Time now;
   SDL_DateTime t;
   SDL_GetCurrentTime(&now);
@@ -1032,9 +1026,8 @@ static void bindingNames(int button, bool pad, int player, char* out, size_t siz
 }
 
 static void saveControls(void) {
-  const char* base = SDL_GetBasePath();
   char path[2048];
-  snprintf(path, sizeof(path), "%scontrols.txt", base ? base : "");
+  if(!tg_data_path(path, sizeof(path), "controls.txt")) return;
   FILE* f = fopen(path, "w");
   if(f == NULL) return;
   // The comment lines of the defaults, then the bindings.
@@ -1429,12 +1422,11 @@ int main(int argc, char** argv) {
   // Remembered options first; the command line can turn more on.
   app.aspect = ASPECT_4_3;
   app.vsync = true;
-  char* prefDir = SDL_GetPrefPath("topgear-pc", "Top Gear");
-  if(prefDir) {
-    snprintf(app.settingsPath, sizeof(app.settingsPath), "%ssettings.txt", prefDir);
-    snprintf(app.progressPath, sizeof(app.progressPath), "%sprogress.txt", prefDir);
-    snprintf(app.password2Path, sizeof(app.password2Path), "%spassword2.txt", prefDir);
-    SDL_free(prefDir);
+  // Portable: kept next to topgear.exe (see paths.h).
+  if(tg_data_dir()[0]) {
+    tg_data_path(app.settingsPath, sizeof(app.settingsPath), "settings.txt");
+    tg_data_path(app.progressPath, sizeof(app.progressPath), "progress.txt");
+    tg_data_path(app.password2Path, sizeof(app.password2Path), "password2.txt");
     loadSettings();
     loadProgress();
     loadPassword2();
@@ -1521,11 +1513,9 @@ int main(int argc, char** argv) {
   }
   if(record) startRecording();
   // Ghost cars: the best race on each course, kept with the settings.
-  char* pref = SDL_GetPrefPath("topgear-pc", "Top Gear");
-  if(pref) {
-    // One file per game: Top Gear 2's courses are numbered differently.
-    snprintf(app.ghostPath, sizeof(app.ghostPath), app.gameId == TG_GAME_TOPGEAR2 ? "%sghosts2.bin" : app.gameId == TG_GAME_TOPGEAR3000 ? "%sghosts3.bin" : "%sghosts.bin", pref);
-    SDL_free(pref);
+  // One file per game: Top Gear 2's courses are numbered differently.
+  if(tg_data_path(app.ghostPath, sizeof(app.ghostPath),
+                  app.gameId == TG_GAME_TOPGEAR2 ? "ghosts2.bin" : app.gameId == TG_GAME_TOPGEAR3000 ? "ghosts3.bin" : "ghosts.bin")) {
     if(app.ghostOk) tg_game_load_ghosts(app.game, app.ghostPath);
   }
 
