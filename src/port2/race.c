@@ -293,6 +293,11 @@ void Tg2GameLoop(TgRegs* r) {
     ws(0x0024, 0xFFFF);
   }
   ws(0x0122, 0xFFFF);
+  // Turning NMIs on in the race setup (in vblank, with the vblank flag still up) raised
+  // one at once. The original runs it there; the C code ran on, so let it run now, or
+  // the wait below takes it for the next vblank and turns the race's HDMA on mid-picture,
+  // where channel 1 writes junk into the palette (a lasting magenta in palette 2).
+  if(tg_cpu_nmi_pending()) tg_port_wait();
   tg_bus_write8(0x420C, 0x00);
   tg_bus_write8(0x210E, two ? 0x03 : 0xFF);
   tg_bus_write8(0x210E, two ? 0x00 : 0x03);
