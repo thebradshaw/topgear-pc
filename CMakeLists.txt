@@ -246,6 +246,9 @@ if(TG_TEST_ROM)
     add_test(NAME interp_road_shape COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/interp_road_shape.py
       --bin $<TARGET_FILE:tg_headless> --rom ${TG_TEST_ROM} --input ${CMAKE_SOURCE_DIR}/tests/inputs/race_1p.txt
       --from 6000 --frames 6400)
+    # Analog steering: the stick's share of full lock holds the steering there; full is the button.
+    add_test(NAME analog_steer COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/analog_steer_check.py
+      --bin $<TARGET_FILE:tg_headless> --rom ${TG_TEST_ROM} --game tg1 --input ${CMAKE_SOURCE_DIR}/tests/inputs/race_1p.txt)
   endif()
   if(Python3_FOUND AND CA65 AND LD65)
     add_test(NAME disasm_roundtrip COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/check_disasm.py
@@ -300,6 +303,16 @@ if(TG2_TEST_ROM)
     --expect-wram 5bd9913bc3ae4478f33d01fe895f81b6dc0b516d577e46fd8868988a63eb05c3
     --expect-frame fb8b671a51ababd41681d7db39f9b55080ac67c622bb842b4025d9ef4d716141)
   set_tests_properties(tg2_keep_music PROPERTIES ENVIRONMENT TG_MUSIC_KEEP=1)
+  # Smooth motion drives like the original's pace: the nitro's length, the push in the bends
+  # and the tyres' squeal (they use amounts the original takes once an update).
+  find_package(Python3 COMPONENTS Interpreter QUIET)
+  if(Python3_FOUND)
+    add_test(NAME tg2_smooth_pace COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/tg2_smooth_pace.py
+      --bin $<TARGET_FILE:tg_headless> --rom ${TG2_TEST_ROM} --inputs ${CMAKE_SOURCE_DIR}/tests/inputs/topgear2)
+    add_test(NAME tg2_analog_steer COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/analog_steer_check.py
+      --bin $<TARGET_FILE:tg_headless> --rom ${TG2_TEST_ROM} --game tg2
+      --input ${CMAKE_SOURCE_DIR}/tests/inputs/topgear2/country00_race01.txt)
+  endif()
 endif()
 set(TG3_TEST_ROM "" CACHE FILEPATH "Your Top Gear 3000 (USA) ROM, for its tests")
 set(TG3_TEST_DSP "" CACHE FILEPATH "The DSP-4 firmware (dsp4.bin, 8192 bytes), for Top Gear 3000's tests")
@@ -319,4 +332,10 @@ if(TG3_TEST_ROM AND TG3_TEST_DSP)
     --frames 14000 --input ${CMAKE_SOURCE_DIR}/tests/inputs/topgear3000/race_2p.txt
     --expect-wram 2ad734a28654368e06868b62e81c8daa3ddaebe47bdcca66febb06fa7e3ba437
     --expect-frame cfb13e439d4cb60321559be755405b86967482bc6e37615cdb861a1d2e8f21dc)
+  find_package(Python3 COMPONENTS Interpreter QUIET)
+  if(Python3_FOUND)
+    add_test(NAME tg3_analog_steer COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/analog_steer_check.py
+      --bin $<TARGET_FILE:tg_headless> --rom ${TG3_TEST_ROM} --dsp ${TG3_TEST_DSP} --game tg3
+      --input ${CMAKE_SOURCE_DIR}/tests/inputs/topgear3000/steer_race.txt)
+  endif()
 endif()

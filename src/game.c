@@ -33,6 +33,7 @@ TgGame* tg_game_create(const TgRom* rom) {
   bool tg3 = rom->game == TG_GAME_TOPGEAR3000;
   game->snes->ppu->hudLayer = tg3 ? 2 : 0;  // Top Gear 3000's HUD is on BG3
   game->snes->ppu->winEdge = tg3 ? 1 : 0;   // and it borders the screen with its windows
+  game->snes->ppu->objGroundOrder = tg3;    // its objects carry their place in the list
   game->snes->ppu->hudLeft = tg3 ? 100 : 64;
   game->snes->ppu->hudRight = tg3 ? 152 : 160;
   game->tg3 = tg3;
@@ -161,7 +162,7 @@ void tg_game_dump_ppu(TgGame* game, const char* path) {
 }
 
 static void updateRedraw(TgGame* game) {
-  bool on = tg_port_full_view || tg_port_wide_margin > 0 || tg_port_interp;
+  bool on = tg_port_full_view || tg_port_wide_margin > 0 || tg_port_interp || tg_port_tall_road;
   tg_port_race_frame = 0;
   game->snes->ppu->objGrounds = on ? tg_port_obj_grounds : NULL;
   game->snes->ppu->raceFrame = on ? &tg_port_race_frame : NULL;
@@ -193,7 +194,22 @@ void tg_game_set_interp(TgGame* game, bool on) {
 
 bool tg_game_interp(TgGame* game, float t) { return ppu_interpCompose(game->snes->ppu, t); }
 
-void tg_game_set_tall_road(TgGame* game, bool on) { game->snes->ppu->roadScale = on ? 2.0f : 0; }
+// Top Gear: the full view's road. Top Gear 2 and 3000 (their 1-player view is already the
+// whole screen): the road between the car and the horizon is drawn twice as tall, as if from
+// a higher camera; the sky and scenery move up with the horizon, the HUD and car stay.
+void tg_game_set_tall_road(TgGame* game, bool on) {
+  Ppu* ppu = game->snes->ppu;
+  if(!game->tg2 && !game->tg3) {
+    ppu->roadScale = on ? 2.0f : 0;
+    return;
+  }
+  if(on == tg_port_tall_road) return;
+  tg_port_tall_road = on;
+  // Where each game's road starts on level ground, and the line its car stands on.
+  ppu->tallRow = (int16_t) (game->tg3 ? 171 : 164);
+  ppu->tallAnchor = (int16_t) (game->tg3 ? 211 : 215);
+  updateRedraw(game);
+}
 void tg_game_set_rival_view(TgGame* game, bool on) { game->snes->ppu->rivalView = on; }
 void tg_game_set_hud_layout(TgGame* game, bool mapTop, bool speedBottom) {
   game->snes->ppu->hudMapTop = mapTop;
@@ -224,6 +240,14 @@ void tg_game_set_ghost(TgGame* game, bool on) {
 void tg_game_set_infinite_fuel(TgGame* game, bool on) {
   (void) game;
   tg_port_infinite_fuel = on;
+}
+
+void tg_game_set_analog_steer(TgGame* game, int player, int value) {
+  (void) game;
+  if(player < 1 || player > 2) return;
+  if(value < -TG_ANALOG_FULL) value = -TG_ANALOG_FULL;
+  if(value > TG_ANALOG_FULL) value = TG_ANALOG_FULL;
+  tg_port_analog_steer[player - 1] = (int16_t) value;
 }
 
 bool tg_game_ghosts_changed(TgGame* game) {

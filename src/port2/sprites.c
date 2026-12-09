@@ -209,7 +209,7 @@ void Tg2DrawSprite(TgRegs* r) {
   // The screen row the object stands on: $0E is its height above the view's bottom line ($2E).
   g_ground = (int16_t) (z(0x2E) + 1 - z(0x0E));
   g_flags = (uint8_t) (((int16_t) z(0x0C) < 128 ? PPU_OBJ_LEFT_FLAG : 0) | (tg2_sprite_ghost ? PPU_OBJ_GHOST_FLAG : 0));
-  g_mark_on = g_road || ((tg_port_ghost || tg_port_interp) && tg2_sprite_road);
+  g_mark_on = g_road || ((tg_port_ghost || tg_port_interp || tg_port_tall_road) && tg2_sprite_road);
   g_ident = tg_port_interp ? tg2_sprite_ident : 0;
   g_ax = (int16_t) z(0x0C);
   draw_records(y, split);
@@ -317,10 +317,13 @@ void Tg2FinishOam(TgRegs* r) {
   r->c = false;
   r->n = (r->db & 0x80) != 0;
   r->z = r->db == 0;
-  if(tg_port_wide_margin || tg_port_ghost || tg_port_interp) {
-    // The entries no object drew this frame (the HUD's, wherever their buffer) are not
-    // the road's.
-    for(uint16_t a = 0; a < 0x2000; a++) {
+  if(tg_port_wide_margin || tg_port_ghost || tg_port_interp || tg_port_tall_road) {
+    // The entries of this buffer (its 128 slots and their high copies) that no object
+    // drew this frame are the HUD's, not the road's. Only this buffer: in a 2-player race
+    // each view has its own, finished one after the other, and clearing the other view's
+    // marks made its cars HUD sprites (widescreen side by side drew them in the HUD).
+    for(uint16_t i = 0; i < 0x400; i++) {
+      uint16_t a = (uint16_t) ((t + i) & 0x1FFF);
       if(g_mark[a] != g_stamp) {
         tg_port_obj_grounds[a] = TG_NO_GROUND;
         tg_port_obj_flags[a] = 0;

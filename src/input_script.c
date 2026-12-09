@@ -89,6 +89,15 @@ bool tg_input_script_load(const char* path, TgInputScript* script, char* error, 
       mask = (uint16_t) (u[1] & 0xff);
       u[2] = u[0] & 0x1ffff;
       n = 3;
+    } else if(sscanf(line, "%u %15s %u %15s", &frame, word, &u[0], value) == 4 && strcmp(word, "steer") == 0) {
+      player = 16;
+      double pct = strtod(value, NULL);
+      if(pct < -100) pct = -100;
+      if(pct > 100) pct = 100;
+      double v = pct * 4096 / 100;
+      mask = (uint16_t) (int16_t) (v < 0 ? v - 0.5 : v + 0.5);
+      u[2] = u[0];
+      n = u[0] == 1 || u[0] == 2 ? 3 : -1;
     } else if(sscanf(line, "%u %15s %15s", &frame, word, value) == 3 && strcmp(word, "wide") == 0) {
       player = 6;
       mask = (uint16_t) atoi(value);
@@ -110,7 +119,7 @@ bool tg_input_script_load(const char* path, TgInputScript* script, char* error, 
       capacity = capacity ? capacity * 2 : 64;
       script->events = realloc(script->events, capacity * sizeof(TgInputEvent));
     }
-    script->events[script->count++] = (TgInputEvent){frame, (uint8_t) player, mask, player == 13 ? u[2] : 0};
+    script->events[script->count++] = (TgInputEvent){frame, (uint8_t) player, mask, player == 13 || player == 16 ? u[2] : 0};
   }
   fclose(f);
   return true;
@@ -136,6 +145,7 @@ void tg_input_script_advance(TgInputScript* script, uint32_t frame) {
     else if(e->player == 12) script->speedBottom = e->buttons != 0;
     else if(e->player == 14) script->infiniteFuel = e->buttons != 0;
     else if(e->player == 15) script->rivalView = e->buttons != 0;
+    else if(e->player == 16) script->steer[e->adr] = (int16_t) e->buttons;
     else if(e->player == 13) {
       if(script->pokeCount < 8) {
         script->pokeAdr[script->pokeCount] = e->adr;

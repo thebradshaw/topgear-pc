@@ -1,0 +1,17 @@
+# Top Gear 2: the first race (as first_race.txt), with the nitro (A) used once at frame 2400.
+# Used by tools/tg2_smooth_pace.py to time the nitro with smooth motion on and off.
+300 1 DOWN
+320 1 -
+400 1 DOWN
+420 1 -
+500 1 START
+520 1 -
+700 1 START
+720 1 -
+1100 1 START
+1120 1 -
+1300 1 START
+1320 1 -
+1500 1 X
+2400 1 X+A
+2420 1 X

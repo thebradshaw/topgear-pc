@@ -464,6 +464,7 @@ void Tg3PlayerEngine(TgRegs* r) {
     if(neg(a ^ w(0x0114))) zs(0x21, 0);
   }
   ws(0x013C, 0);
+  uint16_t released = z(0x21);  // analog steering: where letting go leaves it
   uint16_t k = 0;
   if(w(0x1E9C) & 8) k = 0x18;
   else if(w(0x1E9C) & 4) k = 0xFFE8;
@@ -477,6 +478,16 @@ void Tg3PlayerEngine(TgRegs* r) {
     if(neg((uint16_t) (a - 0xFF80))) {
       a = 0xFF80;
       ws(0x013C, 0xFF80);
+    }
+    // Analog steering: the stick's share of full lock ($80); the scrub at full lock
+    // ($013C) only once the stick is at full lock.
+    int player = g_d == 0x0200 ? 0 : g_d == 0x02B3 ? 1 : -1;
+    if(player >= 0 && tg_port_analog_steer[player]) {
+      int32_t v = tg_port_analog_limit(player, (int16_t) a, (int16_t) released, 0x81);
+      if(v != (int16_t) a) {
+        a = (uint16_t) v;
+        ws(0x013C, 0);
+      }
     }
     zs(0x21, a);
   }

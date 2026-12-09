@@ -8,6 +8,9 @@
 // Works with a mouse, the keyboard or a gamepad. The options are the ones topgear.exe keeps
 // in settings.txt (in the settings folder), so the game starts with them and its own
 // options menu (Tab) still changes them. The chosen files are remembered in launcher.txt.
+//
+// The launcher speaks English or Brazilian Portuguese (launcher_lang.h): the flags at the
+// top right switch, and launcher.txt remembers the choice ("lang en" or "lang pt").
 
 #include <stdio.h>
 #include <string.h>
@@ -15,10 +18,13 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
+#include "launcher_lang.h"
 #include "launcher_start.h"
+#include "launcher_start_pt.h"
 #include "launcher_logo.h"
 #include "launcher_logo2.h"
 #include "launcher_logo3.h"
+#include "paths.h"
 #include "rom.h"
 #include "sha256.h"
 
@@ -56,8 +62,8 @@ typedef struct {
 
 enum {
   O_FULLSCREEN, O_VSYNC, O_ASPECT, O_FILTER, O_INTEGER, O_COLOUR,
-  O_WIDE, O_SIDE, O_FULLVIEW, O_MAP, O_SPEED,
-  O_SMOOTH, O_HIGHFPS, O_GHOST, O_AUTOSAVE, O_RUMBLE, O_MUSIC, O_WHEEL, O_FUEL, O_COUNT
+  O_WIDE, O_SIDE, O_TALL, O_FULLVIEW, O_MAP, O_SPEED,
+  O_SMOOTH, O_HIGHFPS, O_GHOST, O_AUTOSAVE, O_RUMBLE, O_MUSIC, O_WHEEL, O_ANALOG, O_FUEL, O_COUNT
 };
 
 static const Option kOptions[O_COUNT] = {
@@ -77,6 +83,8 @@ static const Option kOptions[O_COUNT] = {
    "Races fill a wide screen: the road and scenery carry on past the original edges.", "F10"},
   {NULL, "2P side by side", "side_by_side", OPT_BOOL, {"Off", "On"}, 2,
    "With widescreen on, the two players' views sit side by side, each the full height of the screen.", "F12"},
+  {NULL, "Tall road", "tall_road2", OPT_BOOL, {"Off", "On"}, 2,
+   "In 1-player races the road is drawn twice as tall, as if seen from higher up: more road ahead, less sky. Your car and the dashboard stay where they are.", "F9"},
   {"Full-screen view", "1P full view", "full_view", OPT_FULLVIEW, {"Off", "On", "Tall road", "With rival"}, 4,
    "Your 1-player view fills the screen instead of sharing it with the computer's. Tall road: more road. With rival: your rival stays in the bottom quarter.", "F9"},
   {NULL, "Map", "map_top", OPT_CHOICE, {"Bottom", "Top"}, 2,
@@ -97,12 +105,18 @@ static const Option kOptions[O_COUNT] = {
    "In the original, sound effects take over parts of the music and leave gaps in it. This keeps every part of the music playing under them.", "Tab menu"},
   {"Experimental", "Racing wheel", "wheel", OPT_BOOL, {"Off", "On"}, 2,
    "Logitech G29 or similar: steering, pedals and gear paddles. Not yet tried on a real wheel. Set it up in the Tab menu.", "Tab menu"},
+  {NULL, "Analog steering", "analog_steer", OPT_BOOL, {"Off", "On"}, 2,
+   "The car turns by as much as you turn the wheel or push the gamepad's left stick, not the original's all-or-nothing left and right.", "Tab menu"},
   {"Cheats", "Infinite fuel", "infinite_fuel", OPT_BOOL, {"Off", "On"}, 2,
    "Your car never uses fuel, so you never need to stop in the pits. The tank stays as full as it started. Computer cars are unaffected.", "Tab menu"},
 };
 
-// Focus order: the game tabs, the file buttons, every option, then Play.
-enum { F_TAB = 0, F_ROM, F_DSP, F_OPTION0, F_PLAY = F_OPTION0 + O_COUNT, F_COUNT };
+// Focus order: the game tabs, the file buttons, every option, Play, then the language
+// flags (so Up from the tabs reaches them).
+enum { F_TAB = 0, F_ROM, F_DSP, F_OPTION0, F_PLAY = F_OPTION0 + O_COUNT, F_LANG, F_COUNT };
+
+enum { LANG_EN, LANG_PT, LANG_COUNT };
+static const char* const kLangKeys[LANG_COUNT] = {"en", "pt"};
 
 static struct {
   SDL_Window* window;
@@ -131,11 +145,21 @@ static struct {
   int heldDir;
   Uint64 nextRepeat;
   SDL_Texture* logo[TG_GAME_COUNT];  // each game's logo (built in, or a logo.bmp / logo2.bmp / logo3.bmp next to the launcher)
-  SDL_Texture* playWord;  // "PLAY", drawn in the logo's style
+  SDL_Texture* playWord[LANG_COUNT];  // "START" and "INICIAR", drawn in the logo's style
+  int lang;  // LANG_EN or LANG_PT
+  bool langSaved;  // launcher.txt names a language
 } L;
 
+// The text in the chosen language: English as written, or its Portuguese from launcher_lang.h.
+static const char* T(const char* en) {
+  if(L.lang == LANG_PT) {
+    for(size_t i = 0; i < SDL_arraysize(kPortuguese); i++) if(strcmp(kPortuguese[i][0], en) == 0) return kPortuguese[i][1];
+  }
+  return en;
+}
+
 static void note(bool good, const char* s) {
-  snprintf(L.message, sizeof(L.message), "%s", s);
+  snprintf(L.message, sizeof(L.message), "%s", T(s));
   L.messageGood = good;
   L.messageUntil = SDL_GetTicks() + 6000;
 }
@@ -145,14 +169,16 @@ static bool gameReady(int g) {
 }
 
 // Which options each game supports: all of them in Top Gear. Top Gear 2 has no full-screen
-// view and Top Gear 3000 only the display options, widescreen, smooth motion, the ghost car
+// view (its tall road is an option of its own, which Top Gear has in the full view) and Top
+// Gear 3000 only the display options, widescreen, tall road, smooth motion, the ghost car
 // rumble and infinite fuel; high frame rate is Top Gear's only (Chris: smooth motion and VSync are enough),
 // and keeping the music whole is Top Gear 2's.
 static bool optionShown(int i) {
   if(i == O_MUSIC) return L.game == TG_GAME_TOPGEAR2;
-  if(i == O_WHEEL) return true;  // all three games
+  if(i == O_WHEEL || i == O_ANALOG) return true;  // all three games
+  if(i == O_TALL) return L.game != TG_GAME_TOPGEAR;
   if(L.game == TG_GAME_TOPGEAR2) return i != O_FULLVIEW && i != O_MAP && i != O_SPEED && i != O_HIGHFPS;
-  if(L.game == TG_GAME_TOPGEAR3000) return i <= O_COLOUR || i == O_WIDE || i == O_SMOOTH || i == O_GHOST || i == O_RUMBLE || i == O_FUEL;
+  if(L.game == TG_GAME_TOPGEAR3000) return i <= O_COLOUR || i == O_WIDE || i == O_TALL || i == O_SMOOTH || i == O_GHOST || i == O_RUMBLE || i == O_FUEL;
   return true;
 }
 
@@ -210,12 +236,37 @@ static void saveSettings(void) {
 // launcher.txt: the page shown last, and each game's files.
 static const char* const kRomKeys[NGAMES] = {"rom", "rom2", "rom3"};
 
+// Files inside the launcher's folder are remembered relative to it, so the folder can move.
+static const char* portablePath(const char* path) {
+  const char* base = SDL_GetBasePath();
+  if(base == NULL) return path;
+  size_t n = strlen(base);
+  if(n == 0 || strlen(path) <= n) return path;
+  for(size_t i = 0; i < n; i++) {
+    char a = base[i], b = path[i];
+#ifdef _WIN32
+    if(a == '\\') a = '/';
+    if(b == '\\') b = '/';
+    if(a >= 'A' && a <= 'Z') a += 32;
+    if(b >= 'A' && b <= 'Z') b += 32;
+#endif
+    if(a != b) return path;
+  }
+  return path + n;
+}
+
+static bool isAbsolute(const char* path) {
+  if(path[0] == '/' || path[0] == '\\') return true;
+  return path[0] && path[1] == ':';  // C:\...
+}
+
 static void saveLauncher(void) {
   FILE* f = L.launcherPath[0] ? fopen(L.launcherPath, "w") : NULL;
   if(f == NULL) return;
   fprintf(f, "game %d\n", L.game);
-  for(int g = 0; g < NGAMES; g++) if(L.romOk[g]) fprintf(f, "%s %s\n", kRomKeys[g], L.romPath[g]);
-  if(L.dspOk) fprintf(f, "dsp4 %s\n", L.dspPath);
+  if(L.langSaved) fprintf(f, "lang %s\n", kLangKeys[L.lang]);
+  for(int g = 0; g < NGAMES; g++) if(L.romOk[g]) fprintf(f, "%s %s\n", kRomKeys[g], portablePath(L.romPath[g]));
+  if(L.dspOk) fprintf(f, "dsp4 %s\n", portablePath(L.dspPath));
   fclose(f);
 }
 
@@ -270,8 +321,8 @@ static void importFile(const char* path) {
   if(kind == FILE_ROM) {
     snprintf(L.romPath[g], sizeof(L.romPath[g]), "%s", path);
     L.romOk[g] = true;
-    if(g == TG_GAME_TOPGEAR3000 && !L.dspOk) snprintf(msg, sizeof(msg), "%s ROM added. It needs the DSP-4 firmware too.", tg_games[g].name);
-    else snprintf(msg, sizeof(msg), "%s ROM added: ready to play.", tg_games[g].name);
+    if(g == TG_GAME_TOPGEAR3000 && !L.dspOk) snprintf(msg, sizeof(msg), T("%s ROM added. It needs the DSP-4 firmware too."), tg_games[g].name);
+    else snprintf(msg, sizeof(msg), T("%s ROM added: ready to play."), tg_games[g].name);
     L.game = g;
     note(true, msg);
   } else if(kind == FILE_DSP) {
@@ -307,7 +358,24 @@ static bool allFound(void) {
   return L.dspOk;
 }
 
-// The remembered files, then any ROMs or firmware sitting next to the launcher.
+// Looks through one folder for the ROMs and firmware still missing. Files are recognised by
+// their SHA-256 (see rom.c), not their names; only files of a plausible size are read.
+static void scanFolder(const char* dir) {
+  if(allFound()) return;
+  int count = 0;
+  char** names = SDL_GlobDirectory(dir, "*", SDL_GLOB_CASEINSENSITIVE, &count);
+  for(int i = 0; names && i < count && !allFound(); i++) {
+    char path[2400];
+    snprintf(path, sizeof(path), "%s%s", dir, names[i]);
+    SDL_PathInfo info;
+    if(!SDL_GetPathInfo(path, &info) || info.type != SDL_PATHTYPE_FILE) continue;
+    if(info.size != DSP4_SIZE && (info.size < 0x80000 || info.size > 0x100200)) continue;
+    consider(path);
+  }
+  SDL_free(names);
+}
+
+// The remembered files, then any ROMs or firmware sitting next to the launcher or in its roms folder.
 static void findFiles(void) {
   L.game = TG_GAME_TOPGEAR;
   char* text = L.launcherPath[0] ? SDL_LoadFile(L.launcherPath, NULL) : NULL;
@@ -322,8 +390,16 @@ static void findFiles(void) {
         if(strcmp(line, "game") == 0) {
           int g = SDL_atoi(value);
           if(g >= 0 && g < NGAMES) L.game = g;
+        } else if(strcmp(line, "lang") == 0) {
+          for(int k = 0; k < LANG_COUNT; k++) if(strcmp(value, kLangKeys[k]) == 0) { L.lang = k; L.langSaved = true; }
         } else if(strcmp(line, "dsp4") == 0 || strcmp(line, "rom") == 0 || strcmp(line, "rom2") == 0 || strcmp(line, "rom3") == 0) {
-          consider(value);
+          const char* base = SDL_GetBasePath();
+          if(isAbsolute(value) || base == NULL) consider(value);
+          else {
+            char full[2400];
+            snprintf(full, sizeof(full), "%s%s", base, value);
+            consider(full);
+          }
         }
       }
       line = next;
@@ -331,16 +407,16 @@ static void findFiles(void) {
     SDL_free(text);
   }
   const char* base = SDL_GetBasePath();
-  if(base && !allFound()) {
+  if(base) {
+    scanFolder(base);
+    // Then a roms folder beside it (any capitalisation: roms, ROMs, Roms...).
     int count = 0;
-    char** names = SDL_GlobDirectory(base, "*", SDL_GLOB_CASEINSENSITIVE, &count);
+    char** names = SDL_GlobDirectory(base, "roms", SDL_GLOB_CASEINSENSITIVE, &count);
     for(int i = 0; names && i < count && !allFound(); i++) {
-      char path[2400];
-      snprintf(path, sizeof(path), "%s%s", base, names[i]);
+      char dir[2400];
+      snprintf(dir, sizeof(dir), "%s%s/", base, names[i]);
       SDL_PathInfo info;
-      if(!SDL_GetPathInfo(path, &info) || info.type != SDL_PATHTYPE_FILE) continue;
-      if(info.size != DSP4_SIZE && (info.size < 0x80000 || info.size > 0x100200)) continue;
-      consider(path);
+      if(SDL_GetPathInfo(dir, &info) && info.type == SDL_PATHTYPE_DIRECTORY) scanFolder(dir);
     }
     SDL_free(names);
   }
@@ -401,7 +477,7 @@ static bool launch(void) {
   SDL_DestroyProperties(props);
   if(p == NULL) {
     char msg[256];
-    snprintf(msg, sizeof(msg), "Couldn't start %s (%s).", GAME_EXE, SDL_GetError());
+    snprintf(msg, sizeof(msg), T("Couldn't start %s (%s)."), GAME_EXE, SDL_GetError());
     note(false, msg);
     return false;
   }
@@ -437,8 +513,16 @@ static void setGame(int g) {
   saveLauncher();
 }
 
+static void setLang(int lang) {
+  L.lang = (lang + LANG_COUNT) % LANG_COUNT;
+  L.langSaved = true;
+  L.message[0] = 0;  // a note shown in the other language
+  saveLauncher();
+}
+
 static void activate(int dir) {
   if(L.focus == F_TAB) setGame(L.game + dir);
+  else if(L.focus == F_LANG) setLang(L.lang + dir);
   else if(L.focus == F_ROM) chooseFile(false);
   else if(L.focus == F_DSP) chooseFile(true);
   else if(L.focus == F_PLAY) { if(launch()) { SDL_Event q = {.type = SDL_EVENT_QUIT}; SDL_PushEvent(&q); } }
@@ -476,28 +560,86 @@ static void panel(float x, float y, float w, float h, Rgb c, Uint8 a) {
   fill(x + w - 3, y + h - 3, 2, 2, c, a);
 }
 
+// SDL's 8x8 font stops short of the accented letters Portuguese needs, so these are drawn
+// here in the same style: the font's own lower-case letter with an accent in the two empty
+// rows above it (or a cedilla in the empty row below). One byte per row, leftmost pixel in
+// the top bit.
+#define A_BODY 0x78, 0x0C, 0x7C, 0xCC, 0x76, 0x00
+#define E_BODY 0x78, 0xCC, 0xFC, 0xC0, 0x78, 0x00
+#define I_BODY 0x70, 0x30, 0x30, 0x30, 0x78, 0x00
+#define O_BODY 0x78, 0xCC, 0xCC, 0xCC, 0x78, 0x00
+#define U_BODY 0xCC, 0xCC, 0xCC, 0xCC, 0x76, 0x00
+#define ACUTE 0x18, 0x30
+#define GRAVE 0x60, 0x30
+#define CIRCUMFLEX 0x30, 0x48
+#define TILDE 0x76, 0xDC
+static const struct { Uint32 cp; Uint8 rows[8]; } kAccented[] = {
+  {0xE1, {ACUTE, A_BODY}}, {0xE0, {GRAVE, A_BODY}}, {0xE2, {CIRCUMFLEX, A_BODY}}, {0xE3, {TILDE, A_BODY}},
+  {0xE9, {ACUTE, E_BODY}}, {0xEA, {CIRCUMFLEX, E_BODY}}, {0xED, {ACUTE, I_BODY}},
+  {0xF3, {ACUTE, O_BODY}}, {0xF4, {CIRCUMFLEX, O_BODY}}, {0xF5, {TILDE, O_BODY}},
+  {0xFA, {ACUTE, U_BODY}}, {0xFC, {0x00, 0xCC, U_BODY}},
+  {0xE7, {0x00, 0x00, 0x78, 0xCC, 0xC0, 0xCC, 0x78, 0x30}},
+};
+
+// Draws UTF-8 text with the debug font at (x, y) in font pixels, in the current colour.
+static void debugText(float x, float y, const char* s) {
+  char plain[512];
+  int n = 0;
+  struct { int at, glyph; } marks[64];
+  int nmarks = 0;
+  Uint32 cp;
+  while(n < (int) sizeof(plain) - 1 && (cp = SDL_StepUTF8(&s, NULL)) != 0) {
+    if(cp < 128) { plain[n++] = (char) cp; continue; }
+    int g = -1;
+    for(int k = 0; k < (int) SDL_arraysize(kAccented); k++) if(kAccented[k].cp == cp) g = k;
+    if(g >= 0 && nmarks < (int) SDL_arraysize(marks)) marks[nmarks++].at = n, marks[nmarks - 1].glyph = g;
+    plain[n++] = g >= 0 ? ' ' : '?';
+  }
+  plain[n] = 0;
+  SDL_RenderDebugText(L.renderer, x, y, plain);
+  for(int m = 0; m < nmarks; m++) {
+    const Uint8* rows = kAccented[marks[m].glyph].rows;
+    for(int ry = 0; ry < 8; ry++)
+      for(int rx = 0; rx < 8; rx++)
+        if(rows[ry] & (0x80 >> rx)) {
+          SDL_FRect r = {x + marks[m].at * 8 + rx, y + ry, 1, 1};
+          SDL_RenderFillRect(L.renderer, &r);
+        }
+  }
+}
+
 static void text(float x, float y, float scale, Rgb c, const char* s) {
   SDL_SetRenderScale(L.renderer, scale, scale);
   color((Rgb) {0, 0, 0}, 140);
-  SDL_RenderDebugText(L.renderer, (x + scale * 0.5f) / scale, (y + scale * 0.5f) / scale, s);
+  debugText((x + scale * 0.5f) / scale, (y + scale * 0.5f) / scale, s);
   color(c, 255);
-  SDL_RenderDebugText(L.renderer, x / scale, y / scale, s);
+  debugText(x / scale, y / scale, s);
   SDL_SetRenderScale(L.renderer, 1, 1);
 }
 
-static float textWidth(const char* s, float scale) { return (float) strlen(s) * 8 * scale; }
+// Letters in UTF-8 text (accented letters take two bytes but one letter's room).
+static int letters(const char* s) {
+  int n = 0;
+  for(; *s; s++) n += ((unsigned char) *s & 0xC0) != 0x80;
+  return n;
+}
+
+static float textWidth(const char* s, float scale) { return (float) letters(s) * 8 * scale; }
 
 // Wrapped text within width; returns the height used.
 static float wrapped(float x, float y, float w, float scale, Rgb c, const char* s) {
   int perLine = (int) (w / (8 * scale));
   float y0 = y;
   while(*s) {
-    int n = (int) strlen(s);
-    if(n > perLine) {
-      n = perLine;
-      while(n > 0 && s[n] != ' ') n--;
-      if(n == 0) n = perLine;
+    // n: the bytes of the first perLine letters, cut back to the last space if more follow.
+    int n = 0, count = 0, space = 0;
+    while(s[n] && count < perLine) {
+      n++;
+      while(((unsigned char) s[n] & 0xC0) == 0x80) n++;
+      count++;
+      if(s[n] == ' ') space = n;
     }
+    if(s[n] && s[n] != ' ' && space > 0) n = space;
     char line[256];
     snprintf(line, sizeof(line), "%.*s", n, s);
     text(x, y, scale, c, line);
@@ -578,9 +720,10 @@ static void loadLogo(void) {
   }
 }
 
-// The Start button's word, drawn in the spirit of the Top Gear logo (launcher_start.h).
-static SDL_Texture* startTexture(void) {
-  SDL_Surface* s = SDL_CreateSurfaceFrom(START_ART_W, START_ART_H, SDL_PIXELFORMAT_RGBA32, (void*) kStartArt, START_ART_W * 4);
+// The Start button's word, drawn in the spirit of the Top Gear logo (launcher_start.h, and
+// launcher_start_pt.h for Portuguese).
+static SDL_Texture* startTexture(const unsigned char* art, int w, int h) {
+  SDL_Surface* s = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGBA32, (void*) art, w * 4);
   if(s == NULL) return NULL;
   SDL_Texture* tex = SDL_CreateTextureFromSurface(L.renderer, s);
   SDL_DestroySurface(s);
@@ -661,24 +804,100 @@ static void drawRoad(Uint64 t) {
   }
 }
 
+// --- The language switch: the US and Brazilian flags at the top right ------------------
+
+#define FLAG_W 48.0f
+#define FLAG_H 32.0f
+#define LANG_Y 16.0f
+static float flagX(int lang) { return VIEW_W - LEFT_X - 2 * FLAG_W - 10 + lang * (FLAG_W + 10); }
+
+static void triangle(float x0, float y0, float x1, float y1, float x2, float y2, Rgb c) {
+  SDL_FColor fc = {c.r / 255.0f, c.g / 255.0f, c.b / 255.0f, 1};
+  SDL_Vertex v[3] = {{{x0, y0}, fc, {0, 0}}, {{x1, y1}, fc, {0, 0}}, {{x2, y2}, fc, {0, 0}}};
+  SDL_RenderGeometry(L.renderer, NULL, v, 3, NULL, 0);
+}
+
+static void disc(float cx, float cy, float r, Rgb c) {
+  for(int k = 0; k < 32; k++) {
+    float a0 = k * SDL_PI_F / 16, a1 = (k + 1) * SDL_PI_F / 16;
+    triangle(cx, cy, cx + r * SDL_cosf(a0), cy + r * SDL_sinf(a0), cx + r * SDL_cosf(a1), cy + r * SDL_sinf(a1), c);
+  }
+}
+
+// The Stars and Stripes: thirteen stripes, and a blue corner with rows of white stars.
+static void flagUS(float x, float y) {
+  const Rgb red = {178, 34, 52}, white = {255, 255, 255}, blue = {60, 59, 110};
+  for(int k = 0; k < 13; k++) fill(x, y + k * FLAG_H / 13, FLAG_W, FLAG_H / 13 + 0.5f, k & 1 ? white : red, 255);
+  float cw = FLAG_W * 0.42f, ch = FLAG_H * 7 / 13;
+  fill(x, y, cw, ch, blue, 255);
+  for(int row = 0; row < 5; row++)
+    for(int col = 0; col < (row & 1 ? 4 : 5); col++)
+      fill(x + 2 + col * 4 + (row & 1) * 2, y + 2 + row * 3.4f, 1.6f, 1.6f, white, 255);
+}
+
+// The Brazilian flag: a yellow diamond on green, a blue globe with a white band and stars.
+static void flagBR(float x, float y) {
+  const Rgb green = {0, 156, 59}, yellow = {255, 223, 0}, blue = {0, 39, 118}, white = {255, 255, 255};
+  fill(x, y, FLAG_W, FLAG_H, green, 255);
+  float cx = x + FLAG_W / 2, cy = y + FLAG_H / 2, dx = FLAG_W / 2 - 4, dy = FLAG_H / 2 - 3.5f;
+  triangle(cx - dx, cy, cx, cy - dy, cx + dx, cy, yellow);
+  triangle(cx - dx, cy, cx, cy + dy, cx + dx, cy, yellow);
+  float r = FLAG_H * 0.26f;
+  disc(cx, cy, r, blue);
+  // The band "Ordem e Progresso": part of a bigger circle, curving across the globe.
+  float bx = cx - r * 0.35f, by = cy + r * 2.6f, R = r * 2.75f;
+  for(int k = 0; k < 24; k++) {
+    float a0 = -SDL_PI_F / 2 - 0.42f + k * 0.84f / 24, a1 = a0 + 0.84f / 24;
+    float p0x = bx + R * SDL_cosf(a0), p0y = by + R * SDL_sinf(a0), p1x = bx + R * SDL_cosf(a1), p1y = by + R * SDL_sinf(a1);
+    float q0x = bx + (R - 1.6f) * SDL_cosf(a0), q0y = by + (R - 1.6f) * SDL_sinf(a0), q1x = bx + (R - 1.6f) * SDL_cosf(a1), q1y = by + (R - 1.6f) * SDL_sinf(a1);
+    // Only the part inside the globe.
+    if(SDL_powf(p0x - cx, 2) + SDL_powf(p0y - cy, 2) > r * r || SDL_powf(p1x - cx, 2) + SDL_powf(p1y - cy, 2) > r * r) continue;
+    triangle(p0x, p0y, p1x, p1y, q1x, q1y, white);
+    triangle(p0x, p0y, q1x, q1y, q0x, q0y, white);
+  }
+  static const float kStars[][2] = {{-0.4f, 0.35f}, {-0.1f, 0.55f}, {0.25f, 0.45f}, {0.5f, 0.2f}, {0.05f, 0.25f}, {-0.6f, 0.05f}};
+  for(size_t k = 0; k < SDL_arraysize(kStars); k++) fill(cx + kStars[k][0] * r - 0.6f, cy + kStars[k][1] * r - 0.6f, 1.2f, 1.2f, white, 255);
+}
+
+static void drawLanguageSwitch(Uint64 t) {
+  bool focused = L.focus == F_LANG;
+  float px = flagX(0) - 8, pw = 2 * FLAG_W + 26;
+  panel(px, LANG_Y - 8, pw, FLAG_H + 16, focused ? kPanelHi : kBg, 200);
+  for(int k = 0; k < LANG_COUNT; k++) {
+    float x = flagX(k);
+    bool chosen = k == L.lang;
+    // The chosen flag gets a frame (orange and pulsing when the switch has the focus); the
+    // other is dimmed.
+    if(chosen) {
+      float pulse = focused ? 0.5f + 0.5f * SDL_sinf((float) t / 260.0f) : 0;
+      Rgb edge = focused ? (Rgb) {255, (Uint8) (120 + 76 * pulse), 64} : kText;
+      fill(x - 3, LANG_Y - 3, FLAG_W + 6, FLAG_H + 6, edge, 255);
+    }
+    if(k == LANG_EN) flagUS(x, LANG_Y);
+    else flagBR(x, LANG_Y);
+    if(!chosen) fill(x, LANG_Y, FLAG_W, FLAG_H, kBg, 150);
+  }
+}
+
 static void fitName(char* out, size_t size, const char* path, int chars) {
-  const char* shown = path[0] ? baseName(path) : "None chosen";
+  const char* shown = path[0] ? baseName(path) : T("None chosen");
   if((int) strlen(shown) > chars) snprintf(out, size, "%.*s~", chars - 1, shown);
   else snprintf(out, size, "%s", shown);
 }
 
 static void button(SDL_FRect r, bool focused, const char* label) {
+  label = T(label);
   panel(r.x, r.y, r.w, r.h, focused ? kAccent : kPanelHi, 255);
   text(r.x + (r.w - textWidth(label, 2)) / 2, r.y + 8, 2, kText, label);
 }
 
 // One file's lines on the card: what it is, its name, and whether it's ready.
 static void fileLines(float y, const char* what, const char* path, bool ok, const char* okText, const char* missing) {
-  text(LEFT_X + 20, y, 2, kDim, what);
+  text(LEFT_X + 20, y, 2, kDim, T(what));
   char name[40];
   fitName(name, sizeof(name), ok ? path : "", 24);
   text(LEFT_X + 20, y + 24, 2, ok ? kText : kFaint, name);
-  text(LEFT_X + 20, y + 48, 2, ok ? kGood : kBad, ok ? okText : missing);
+  text(LEFT_X + 20, y + 48, 2, ok ? kGood : kBad, T(ok ? okText : missing));
 }
 
 static void draw(void) {
@@ -699,6 +918,7 @@ static void draw(void) {
   } else {
     text(LEFT_X, 22, 5, kAccent, "TOP GEAR");
   }
+  drawLanguageSwitch(t);
   fill(0, 86, VIEW_W, 2, kAccent, 255);
 
   // The games, one tab each, with a light that shows which are ready to play.
@@ -708,7 +928,7 @@ static void draw(void) {
     panel(x, TABS_Y, w, TABS_H, f ? kAccent : shown ? kPanelHi : kPanel, 255);
     if(shown && !f) fill(x + 3, TABS_Y + TABS_H - 3, w - 6, 3, kAccent, 255);
     text(x + 16, TABS_Y + 9, 2, shown ? kText : kDim, kTabNames[g]);
-    const char* state = gameReady(g) ? "READY" : "SET UP";
+    const char* state = T(gameReady(g) ? "READY" : "SET UP");
     text(x + w - 16 - textWidth(state, 1.5f), TABS_Y + 12, 1.5f, gameReady(g) ? kGood : f ? kText : kFaint, state);
   }
 
@@ -730,34 +950,38 @@ static void draw(void) {
   float tx = LEFT_X + 20, ty = hy + 18, bw = LEFT_W - 40;
   if(L.focus >= F_OPTION0 && L.focus < F_PLAY) {
     const Option* o = &kOptions[L.focus - F_OPTION0];
-    text(tx, ty, 2, kAccent2, o->label);
-    float h = wrapped(tx, ty + 34, bw, 2, kText, o->help);
+    text(tx, ty, 2, kAccent2, T(o->label));
+    float h = wrapped(tx, ty + 34, bw, 2, kText, T(o->help));
     char hk[64];
-    snprintf(hk, sizeof(hk), "In game: %s", o->hotkey);
+    snprintf(hk, sizeof(hk), T("In game: %s"), T(o->hotkey));
     text(tx, ty + 34 + h + 10, 2, kDim, hk);
   } else if(L.focus == F_TAB) {
-    text(tx, ty, 2, kAccent2, "Choose a game");
+    text(tx, ty, 2, kAccent2, T("Choose a game"));
     for(int g = 0; g < NGAMES; g++) {
       char line[80];
-      snprintf(line, sizeof(line), "%-14s %s", tg_games[g].name, gameReady(g) ? "ready" : "not set up");
+      snprintf(line, sizeof(line), "%-14s %s", tg_games[g].name, T(gameReady(g) ? "ready" : "not set up"));
       text(tx, ty + 34 + g * 24, 2, gameReady(g) ? kGood : kDim, line);
     }
-    wrapped(tx, ty + 34 + NGAMES * 24 + 12, bw, 2, kText, "Left and right switch games.");
+    wrapped(tx, ty + 34 + NGAMES * 24 + 12, bw, 2, kText, T("Left and right switch games."));
   } else if(L.focus == F_ROM) {
-    text(tx, ty, 2, kAccent2, "Step 1: the ROM");
+    text(tx, ty, 2, kAccent2, T("Step 1: the ROM"));
     wrapped(tx, ty + 34, bw, 2, kText,
-      "Your own unmodified dump of the USA cartridge (.sfc or .smc). You can also drop any game's files on this window.");
+      T("Your own unmodified dump of the USA cartridge (.sfc or .smc). You can also drop any game's files on this window."));
   } else if(L.focus == F_DSP) {
-    text(tx, ty, 2, kAccent2, "Step 2: DSP-4 firmware");
+    text(tx, ty, 2, kAccent2, T("Step 2: DSP-4 firmware"));
     wrapped(tx, ty + 34, bw, 2, kText,
-      "The cartridge's DSP-4 chip has its own program. Its 8192-byte dump is usually named dsp4.bin.");
+      T("The cartridge's DSP-4 chip has its own program. Its 8192-byte dump is usually named dsp4.bin."));
+  } else if(L.focus == F_LANG) {
+    text(tx, ty, 2, kAccent2, T("Language"));
+    wrapped(tx, ty + 34, bw, 2, kText,
+      T("English or Portuguese (Brazil). Left and right choose; the gamepad's Y button or the L key switches from anywhere."));
   } else if(gameReady(L.game)) {
-    text(tx, ty, 2, kAccent2, "Ready");
+    text(tx, ty, 2, kAccent2, T("Ready"));
     wrapped(tx, ty + 34, bw, 2, kText,
-      "Starts the game with these options. Tab (or the gamepad's guide button) opens the options menu while you play.");
+      T("Starts the game with these options. Tab (or the gamepad's guide button) opens the options menu while you play."));
   } else {
-    text(tx, ty, 2, kAccent2, "Not ready yet");
-    wrapped(tx, ty + 34, bw, 2, kText, !L.romOk[L.game] ? "Choose this game's ROM first." : "Choose the DSP-4 firmware first.");
+    text(tx, ty, 2, kAccent2, T("Not ready yet"));
+    wrapped(tx, ty + 34, bw, 2, kText, T(!L.romOk[L.game] ? "Choose this game's ROM first." : "Choose the DSP-4 firmware first."));
   }
 
   // Play: a dark button with a thin orange edge, the word in the logo's style
@@ -771,12 +995,15 @@ static void draw(void) {
       SDL_FRect r = {LEFT_X + k, PLAY_Y + k, LEFT_W - 2 * k, 80 - 2.0f * k};
       SDL_RenderRect(L.renderer, &r);
     }
-    if(L.playWord) {
+    SDL_Texture* word = L.playWord[L.lang];
+    if(word) {
       // Greyed out until the game has what it needs.
       Uint8 v = ready ? 255 : 110;
-      SDL_SetTextureColorMod(L.playWord, v, v, v);
-      SDL_FRect r = {LEFT_X + (LEFT_W - START_ART_W) / 2, PLAY_Y + (80 - START_ART_H) / 2.0f + 1, START_ART_W, START_ART_H};
-      SDL_RenderTexture(L.renderer, L.playWord, NULL, &r);
+      SDL_SetTextureColorMod(word, v, v, v);
+      float ww, wh;
+      SDL_GetTextureSize(word, &ww, &wh);
+      SDL_FRect r = {LEFT_X + (LEFT_W - ww) / 2, PLAY_Y + (80 - wh) / 2.0f + 1, ww, wh};
+      SDL_RenderTexture(L.renderer, word, NULL, &r);
     }
   }
 
@@ -799,7 +1026,7 @@ static void draw(void) {
     float y = LIST_Y + optionY(i) - L.scroll;
     if(y < LIST_Y - 2 || y + 26 > LIST_Y + LIST_H) continue;  // only whole rows
     if(groupHeading(i) && y - 24 >= LIST_Y - 30) {
-      const char* g = groupOf(i);
+      const char* g = T(groupOf(i));
       text(LIST_X, y - 24, 2, kAccent, g);
       fill(LIST_X + textWidth(g, 2) + 10, y - 19, LIST_W - textWidth(g, 2) - 10, 1, kFaint, 255);
     }
@@ -807,9 +1034,9 @@ static void draw(void) {
     if(f) panel(LIST_X - 4, y - 2, LIST_W + 8, 28, kPanelHi, 255);
     else if(L.hover == i) panel(LIST_X - 4, y - 2, LIST_W + 8, 28, kPanel, 255);
     if(f) fill(LIST_X - 4, y - 2, 3, 28, kAccent, 255);
-    text(LIST_X + 8, y + 4, 2, on ? kText : kFaint, o->label);
+    text(LIST_X + 8, y + 4, 2, on ? kText : kFaint, T(o->label));
     // The value as a pill, with arrows when focused.
-    const char* v = o->choices[L.value[i]];
+    const char* v = T(o->choices[L.value[i]]);
     bool lit = o->kind == OPT_BOOL ? L.value[i] != 0 : o->kind == OPT_FULLVIEW ? L.value[i] != 0 : true;
     float vw = textWidth(v, 2) + 24, vx = LIST_X + LIST_W - vw - 24;
     panel(vx, y + 1, vw, 22, !on ? kPanel : lit && o->kind != OPT_CHOICE ? (Rgb) {38, 92, 64} : (Rgb) {52, 56, 80}, 255);
@@ -824,8 +1051,8 @@ static void draw(void) {
     text(LEFT_X, VIEW_H - 24, 2, L.messageGood ? kGood : kBad, L.message);
   } else {
     bool pad = L.pads[0] || L.pads[1] || L.pads[2] || L.pads[3];
-    text(LEFT_X, VIEW_H - 24, 2, kFaint, pad ? "D-pad: choose   A: change   L/R: game   Start: play   B: quit"
-                                              : "Arrows: choose   Enter: change   PgUp/PgDn: game   Space: play   Esc: quit");
+    text(LEFT_X, VIEW_H - 24, 2, kFaint, T(pad ? "D-pad: choose   A: change   L/R: game   Start: play   B: quit"
+                                                : "Arrows: choose   Enter: change   PgUp/PgDn: game   Space: play   Esc: quit"));
   }
 }
 
@@ -833,8 +1060,15 @@ static void draw(void) {
 
 static bool inside(SDL_FRect r, float x, float y) { return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; }
 
-// What is under the mouse: a focus target; *tab gets the game of a tab.
+// What is under the mouse: a focus target; *tab gets the game of a tab, or the language of
+// a flag.
 static int hitTest(float x, float y, int* tab) {
+  for(int k = 0; k < LANG_COUNT; k++) {
+    if(inside((SDL_FRect) {flagX(k) - 4, LANG_Y - 4, FLAG_W + 8, FLAG_H + 8}, x, y)) {
+      if(tab) *tab = k;
+      return F_LANG;
+    }
+  }
   for(int g = 0; g < NGAMES; g++) {
     if(inside((SDL_FRect) {tabX(g), TABS_Y, tabW(), TABS_H}, x, y)) {
       if(tab) *tab = g;
@@ -882,6 +1116,7 @@ static void direction(int dir) {
   if(dir == 1) moveFocus(-1);
   else if(dir == 2) moveFocus(1);
   else if(L.focus == F_TAB) setGame(L.game + (dir == 3 ? -1 : 1));
+  else if(L.focus == F_LANG) { if(L.lang != (dir == 3 ? LANG_EN : LANG_PT)) setLang(dir == 3 ? LANG_EN : LANG_PT); }
   else if(L.focus == F_DSP && dir == 3) L.focus = F_ROM;
   else if(L.focus == F_ROM && dir == 4 && focusable(F_DSP)) L.focus = F_DSP;
   else if(L.focus >= F_OPTION0 && L.focus < F_PLAY) change(L.focus - F_OPTION0, dir == 3 ? -1 : 1);
@@ -910,14 +1145,18 @@ int main(int argc, char** argv) {
   }
   L.lock = SDL_CreateMutex();
   L.hover = -1;
-  char* pref = SDL_GetPrefPath("topgear-pc", "Top Gear");
-  if(pref) {
-    snprintf(L.settingsPath, sizeof(L.settingsPath), "%ssettings.txt", pref);
-    snprintf(L.launcherPath, sizeof(L.launcherPath), "%slauncher.txt", pref);
-    SDL_free(pref);
-  }
+  // Portable: kept next to the launcher (see paths.h).
+  tg_data_path(L.settingsPath, sizeof(L.settingsPath), "settings.txt");
+  tg_data_path(L.launcherPath, sizeof(L.launcherPath), "launcher.txt");
   loadSettings();
   findFiles();
+  if(!L.langSaved) {
+    // Until a flag is chosen: Portuguese if the computer prefers it, else English.
+    int n = 0;
+    SDL_Locale** locales = SDL_GetPreferredLocales(&n);
+    if(locales && n > 0 && locales[0]->language && strcmp(locales[0]->language, "pt") == 0) L.lang = LANG_PT;
+    SDL_free(locales);
+  }
   L.focus = nextStep();
 
   if(!SDL_CreateWindowAndRenderer("Top Gear", VIEW_W, VIEW_H, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY, &L.window, &L.renderer)) {
@@ -928,12 +1167,14 @@ int main(int argc, char** argv) {
   SDL_SetRenderLogicalPresentation(L.renderer, VIEW_W, VIEW_H, SDL_LOGICAL_PRESENTATION_LETTERBOX);
   SDL_SetRenderDrawBlendMode(L.renderer, SDL_BLENDMODE_BLEND);
   loadLogo();
-  L.playWord = startTexture();
+  L.playWord[LANG_EN] = startTexture(kStartArt, START_ART_W, START_ART_H);
+  L.playWord[LANG_PT] = startTexture(kIniciarArt, INICIAR_ART_W, INICIAR_ART_H);
 
   // For checking the layout without a display: SDL_VIDEO_DRIVER=offscreen
   // TG_LAUNCHER_SHOT=out.bmp [TG_LAUNCHER_FOCUS=n] [TG_LAUNCHER_GAME=g] [TG_LAUNCHER_IMPORT=file]
-  // saves a picture and quits.
+  // [TG_LAUNCHER_LANG=en|pt] saves a picture and quits.
   const char* shot = SDL_getenv("TG_LAUNCHER_SHOT");
+  if(SDL_getenv("TG_LAUNCHER_LANG")) L.lang = strcmp(SDL_getenv("TG_LAUNCHER_LANG"), "pt") == 0 ? LANG_PT : LANG_EN;
   if(SDL_getenv("TG_LAUNCHER_GAME")) L.game = SDL_atoi(SDL_getenv("TG_LAUNCHER_GAME")) % NGAMES;
   if(SDL_getenv("TG_LAUNCHER_FOCUS")) L.focus = SDL_atoi(SDL_getenv("TG_LAUNCHER_FOCUS"));
   if(SDL_getenv("TG_LAUNCHER_IMPORT")) importFile(SDL_getenv("TG_LAUNCHER_IMPORT"));  // as if dropped
@@ -953,6 +1194,7 @@ int main(int argc, char** argv) {
             case SDL_GAMEPAD_BUTTON_SOUTH: activate(1); break;
             case SDL_GAMEPAD_BUTTON_START: L.focus = F_PLAY; activate(1); break;
             case SDL_GAMEPAD_BUTTON_EAST: running = false; break;
+            case SDL_GAMEPAD_BUTTON_NORTH: setLang(L.lang + 1); break;
             case SDL_GAMEPAD_BUTTON_WEST: L.focus = nextStep() == F_DSP ? F_DSP : F_ROM; activate(1); break;
             case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: setGame(L.game - 1); break;
             case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: setGame(L.game + 1); break;
@@ -971,6 +1213,7 @@ int main(int argc, char** argv) {
             case SDLK_RETURN: case SDLK_KP_ENTER: activate(1); break;
             case SDLK_SPACE: L.focus = F_PLAY; activate(1); break;
             case SDLK_ESCAPE: running = false; break;
+            case SDLK_L: setLang(L.lang + 1); break;
           }
           break;
         case SDL_EVENT_MOUSE_MOTION: {
@@ -983,7 +1226,7 @@ int main(int argc, char** argv) {
           if(!moved) break;
           int h = hitTest(e.motion.x, e.motion.y, NULL);
           L.hover = h >= F_OPTION0 && h < F_PLAY ? h - F_OPTION0 : -1;
-          if(h >= 0 && h != F_TAB) L.focus = h;
+          if(h >= 0 && h != F_TAB && h != F_LANG) L.focus = h;
           break;
         }
         case SDL_EVENT_MOUSE_BUTTON_DOWN: {
@@ -993,6 +1236,9 @@ int main(int argc, char** argv) {
           if(h == F_TAB) {
             setGame(tab);
             L.focus = F_TAB;
+          } else if(h == F_LANG) {
+            L.focus = F_LANG;
+            if(tab != L.lang) setLang(tab);
           } else if(h >= 0) {
             L.focus = h;
             activate(e.button.button == SDL_BUTTON_RIGHT ? -1 : 1);

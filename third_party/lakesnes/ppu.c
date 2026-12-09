@@ -86,6 +86,9 @@ Ppu* ppu_init(Snes* snes) {
   ppu->fullSkipDraw = false;
   ppu->fullArmed = 0;
   ppu->roadScale = 0;
+  ppu->tallRow = 0;
+  ppu->tallAnchor = 0;
+  ppu->objGroundOrder = false;
   ppu->rivalView = false;
   ppu->hudMapTop = ppu->hudSpeedBottom = ppu->hudStay = false;
   ppu->objIdents = NULL;
@@ -497,6 +500,14 @@ bool ppu_bgOpaque(Ppu* ppu, int layer, int x, int line) {
   int lx = (x + ppu->bgLayer[layer].hScroll) & 0x3ff;
   int ly = (line + ppu->bgLayer[layer].vScroll) & 0x3ff;
   return ppu_getPixelForBgLayer(ppu, lx, ly, layer, false) || ppu_getPixelForBgLayer(ppu, lx, ly, layer, true);
+}
+
+// The palette entry a layer shows at x on that line (0: nothing there).
+int ppu_bgPixel(Ppu* ppu, int layer, int x, int line) {
+  int lx = (x + ppu->bgLayer[layer].hScroll) & 0x3ff;
+  int ly = (line + ppu->bgLayer[layer].vScroll) & 0x3ff;
+  int hi = ppu_getPixelForBgLayer(ppu, lx, ly, layer, true);
+  return hi ? hi : ppu_getPixelForBgLayer(ppu, lx, ly, layer, false);
 }
 
 static void ppu_handleOPT(Ppu* ppu, int layer, int* lx, int* ly) {

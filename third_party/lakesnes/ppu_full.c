@@ -21,6 +21,14 @@
 // - Sprites move down with the ground line their object stands on (the game's sprite
 //   builder records it), so they keep their size and stay on the road.
 //
+// Tall road (Top Gear 2 and 3000, PPU_TALL_ROAD): their 1-player view already fills the
+// screen. The road from the player's car (ppu->tallAnchor, which stays put) up to where it
+// starts on level ground (ppu->tallRow) is drawn twice as tall, as if from a higher camera;
+// road beyond that (a hill ahead) keeps its height, and the nearest road, below the car,
+// goes off the bottom of the screen. The sky and scenery above the horizon keep their size and
+// move up with it (the top of the sky goes off the screen); the HUD stays where it is, and
+// sprites move with the ground line their object stands on.
+//
 // Rival view (the full view with ppu->rivalView): the player's view fills the top three
 // quarters of the screen, and the computer rival's view (the bottom view) is kept in the
 // quarter below it, with of its HUD only the speed and position. Both keep the original's
@@ -73,12 +81,20 @@ typedef struct PpuFullView {
   float scale;     // how much taller the road is drawn
   float outRoad;   // where ROAD_ROW is on the screen
   int skyRows;     // how many rows of scenery carry on above the top of the view
+  bool skyFill;    // above those rows: plain sky of skyColour[view]
+  bool haveSkyColour[2];
+  uint16_t skyColour[2];  // the view's plain sky, when its scenery art draws one
   // Each view's top row from the last frame that had sky there, for when a hill brings
   // the road up to the top of the view (the full view shows more above it).
   uint8_t* skyState[2];
   int skyBg3Row[2];
   float hillGap[2];  // how open the gap above each view is (0-1), last frame
   bool interpolating;
+  // Tall road: this frame's horizon (the first road row), where it goes on the screen, the
+  // rows of road drawn taller (from the bottom) and how much taller.
+  bool tall;
+  int tallH, tallOutH;
+  float tallA, tallD0, tallS;
   // The HUD's parts, moved: for each screen pixel, the game's pixel (ppu.h hudLine), each
   // row's BG1 scroll, and how far each HUD sprite moves (by view).
   int32_t hudSrc[SCREEN_LINES * PPU_LINE_BUF];
@@ -148,8 +164,26 @@ static int bg3Row(PpuFullView* f, int row) {
 
 static int wrap10(int d) { return ((d + 512) & 0x3ff) - 512; }
 
+// Tall road: where row src goes on the screen, and the other way round.
+// The player's car's line (f->tallA) stays where it is; the road below it goes off the
+// bottom of the screen.
+static float tallMap(PpuFullView* f, float src) {
+  float a = f->tallA;
+  if(src < f->tallH) return src + (f->tallOutH - f->tallH);
+  float d = a - src;
+  return a - (d <= f->tallD0 ? d * f->tallS : f->tallD0 * f->tallS + (d - f->tallD0));
+}
+
+static float tallUnmap(PpuFullView* f, int y) {
+  float a = f->tallA;
+  if(y < f->tallOutH) return (float) (y - (f->tallOutH - f->tallH));
+  float e = a - y;
+  return a - (e <= f->tallD0 * f->tallS ? e / f->tallS : f->tallD0 + (e - f->tallD0 * f->tallS));
+}
+
 // Where a row of the view goes, from the top of the rows it fills (f->outTop).
 static float mapRow(PpuFullView* f, float row) {
+  if(f->tall) return tallMap(f, row);
   if(row >= f->horizon) return f->outRoad + (row - ROAD_ROW) * f->scale;
   return row + (f->outHorizon - f->horizon);
 }
@@ -376,6 +410,15 @@ static void layoutHud(Ppu* ppu, PpuFullView* f, int first, int last, int m, bool
       dx[p] = 0;
       if(q->x1 - q->x0 >= 40 || h >= 40) continue;
     }
+    if(f->tall) {
+      // Tall road: the HUD stays, but Top Gear 2's car (in the HUD layer) moves with the
+      // road row under it.
+      if(ppu->hudStay && hasBg[p] && cx >= HUD_LEFT && cx < HUD_RIGHT && q->x1 - q->x0 >= 32 && h >= 16 && h <= 60) {
+        int bottom = q->y1;
+        dy[p] = (int16_t) ((int) floorf(tallMap(f, (float) bottom) + 0.5f) - bottom);
+      }
+      continue;
+    }
     if(!full || h > 60) continue;  // a picture (the pits), not part of the HUD
     if(q->x1 - q->x0 >= 200 && h <= 8) { dy[p] = 2 * SCREEN_LINES; continue; }  // the view's border: not shown
     if(ppu->hudStay) {
@@ -540,6 +583,12 @@ static void composeLine(Ppu* ppu, PpuFullView* f, int y) {
   if(!crest && !road && sky < o + VIEW_TOP && o + VIEW_TOP - sky > f->skyRows) {
     ppu->layer[1].mainScreenEnabled = false;
     ppu->layer[1].subScreenEnabled = false;
+    if(f->skyFill) {
+      // Plain sky: its colour, not the road layer's behind the scenery.
+      ppu->layer[2].mainScreenEnabled = false;
+      ppu->layer[2].subScreenEnabled = false;
+      ppu->cgram[0] = f->skyColour[view];
+    }
   }
   setHudLine(ppu, f, y, o != 0);
   // Sprites move with the ground under their object; the HUD's with the HUD.
@@ -612,14 +661,40 @@ static void setView(Ppu* ppu, PpuFullView* f, int off, int top, int bottom, floa
   // The scenery (mountains, buildings) that the top of the view cut off carries on above
   // it, up to its first empty row.
   f->skyRows = 0;
+  f->skyFill = false;
   loadState(ppu, lineState(f, off + VIEW_TOP));
+  bool plainFound = false, emptyFound = false;
   for(int d = 1; d <= SKY_ROWS; d++) {
-    // Scenery has sky between its shapes: stop at an empty row.
-    int count = 0;
-    for(int x = 0; x < 256; x++) count += ppu_bgOpaque(ppu, 1, x, off + VIEW_TOP + 1 - d);
-    if(count == 0) break;
+    // Scenery has sky between its shapes: stop at an empty row. A row of one colour all
+    // the way across is plain sky (Top Gear 2's 2-player views draw their sky as scenery
+    // art, with no empty row): that colour fills the rows from there up.
+    int line = off + VIEW_TOP + 1 - d;
+    int first = ppu_bgPixel(ppu, 1, 0, line), count = 0;
+    bool plain = first != 0;
+    for(int x = 0; x < 256; x++) {
+      int c = ppu_bgPixel(ppu, 1, x, line);
+      count += c != 0;
+      plain = plain && c != 0 && ppu->cgram[c] == ppu->cgram[first];
+    }
+    if(count == 0) {
+      emptyFound = true;
+      break;
+    }
+    if(plain) {
+      plainFound = true;
+      f->skyColour[view] = ppu->cgram[first];
+      break;
+    }
     f->skyRows = d;
   }
+  if(emptyFound) f->haveSkyColour[view] = false;
+  if(plainFound) f->haveSkyColour[view] = true;
+  else if(!emptyFound && f->haveSkyColour[view]) {
+    // No plain row in reach, in a view whose sky is plain: a near object (the start banner)
+    // reaches the top of the view, and the art above it is not meant to be seen.
+    f->skyRows = 0;
+  }
+  f->skyFill = f->haveSkyColour[view] && !emptyFound;
 }
 
 // Another screen in widescreen: the picture in the middle, black at the sides.
@@ -960,6 +1035,149 @@ static void composeRival(Ppu* ppu, PpuFullView* f, uint8_t flags, int m) {
   loadState(ppu, f->live);
 }
 
+// Tall road: a BG layer's row of art on screen row r, as the game drew it.
+static int bgRow(PpuFullView* f, int l, int r) {
+  return (asPpu(lineState(f, r))->bgLayer[l].vScroll + r + 1) & 0x3ff;
+}
+
+// Whether row r's backgrounds (but the HUD's) are scrolled differently from the row above:
+// every row of the road is, the sky and scenery above it are drawn as they are.
+static bool tallScrollChanges(Ppu* ppu, PpuFullView* f, int r) {
+  const Ppu* a = asPpu(lineState(f, r - 1));
+  const Ppu* b = asPpu(lineState(f, r));
+  for(int l = 0; l < 3; l++) {
+    if(l == ppu->hudLayer) continue;
+    if(a->bgLayer[l].hScroll != b->bgLayer[l].hScroll || a->bgLayer[l].vScroll != b->bgLayer[l].vScroll) return true;
+  }
+  return false;
+}
+
+// Tall road (Top Gear 2 and 3000's 1-player race): see the top of the file.
+static void composeTall(Ppu* ppu, PpuFullView* f, int m) {
+  int last = SCREEN_LINES - 1;
+  // The horizon: the road is the rows up from the bottom that each scroll differently
+  // (a row or two the same doesn't end it; nor do the last few rows, which Top Gear 3000
+  // scrolls as the one above).
+  int h = last, same = 0;
+  bool found = false;
+  for(int r = last; r > 0; r--) {
+    if(tallScrollChanges(ppu, f, r)) {
+      found = true;
+      same = 0;
+      h = r;
+    } else if(found && ++same == 3) {
+      break;
+    }
+  }
+  f->tall = true;
+  f->tallH = h;
+  f->tallS = 2.0f;
+  f->tallA = ppu->tallAnchor;
+  f->tallD0 = (float) (ppu->tallAnchor - ppu->tallRow);
+  f->tallOutH = 0;
+  f->tallOutH = (int) floorf(tallMap(f, (float) h) + 0.5f);
+  f->off = 0;
+  f->outTop = 0;
+  f->outBottom = last;
+  // The HUD keeps its place (widescreen moves its sides out).
+  useVram(ppu, f, true);
+  layoutHud(ppu, f, 0, VIEW_STEP - 1, m, false, 0);
+  useVram(ppu, f, false);
+  layoutHud(ppu, f, VIEW_STEP, last, m, false, 1);
+  // Where each object's sprites move: with the line it stands on. Top Gear 3000 gives its
+  // objects their place in its list: the line is the bottom of that object's lowest sprite.
+  int16_t shift[128];
+  {
+    loadState(ppu, lineState(f, last));
+    const Ppu* s = ppu;
+    int ground[128];
+    for(int i = 0; i < 128; i++) {
+      ground[i] = PPU_NO_GROUND;
+      int g = s->objGround[i];
+      if(g == PPU_NO_GROUND) continue;
+      if(!ppu->objGroundOrder) {
+        ground[i] = g;
+        continue;
+      }
+      int oy = s->oam[i * 2] >> 8;
+      if(oy >= 224) oy -= 256;
+      ground[i] = oy + ppu_objSize(ppu, i);
+    }
+    if(ppu->objGroundOrder) {
+      int low[128];
+      for(int i = 0; i < 128; i++) {
+        low[i] = ground[i];
+        if(ground[i] == PPU_NO_GROUND) continue;
+        for(int j = 0; j < 128; j++) {
+          if(ground[j] != PPU_NO_GROUND && s->objGround[j] == s->objGround[i] && ground[j] > low[i]) low[i] = ground[j];
+        }
+      }
+      memcpy(ground, low, sizeof(ground));
+    }
+    for(int i = 0; i < 128; i++) {
+      if(ground[i] == PPU_NO_GROUND) shift[i] = PPU_NO_GROUND;
+      else shift[i] = (int16_t) ((int) floorf(tallMap(f, (float) ground[i]) + 0.5f) - ground[i]);
+    }
+  }
+  ppu->lineLeft = (int16_t) -m;
+  ppu->lineRight = (int16_t) (256 + m);
+  ppu->hudMargin = (int16_t) m;
+  for(int y = 0; y <= last; y++) {
+    ppu->lineOut = m > 0 ? ppu->wideBuffer + (size_t) y * (256 + 2 * m) : NULL;
+    bool road = y >= f->tallOutH;
+    float src = tallUnmap(f, y);
+    int a = (int) floorf(src);
+    float t = src - a;
+    if(a < 0) a = 0, t = 0;
+    if(a >= last) a = last, t = 0;
+    int use = road && t >= 0.5f ? a + 1 : a;
+    useVram(ppu, f, use < VIEW_STEP);
+    loadState(ppu, lineState(f, use));
+    // The backgrounds show the source row; on the road, its art row and curve go between
+    // the two rows it falls between, so the taller road gets new detail.
+    for(int l = 0; l < 3; l++) {
+      if(l == ppu->hudLayer) continue;
+      BgLayer* bg = &ppu->bgLayer[l];
+      int row = bgRow(f, l, use);
+      if(road && t > 0) {
+        int ra = bgRow(f, l, a), rb = bgRow(f, l, a + 1);
+        int d = wrap10(rb - ra);
+        if(d >= -16 && d <= 16) {
+          row = ra + (int) floorf(d * t + 0.5f);
+          int ha = asPpu(lineState(f, a))->bgLayer[l].hScroll, hb = asPpu(lineState(f, a + 1))->bgLayer[l].hScroll;
+          bg->hScroll = (uint16_t) ((ha + (int) floorf(wrap10(hb - ha) * t + 0.5f)) & 0x3ff);
+        }
+      }
+      bg->vScroll = (uint16_t) ((row - (y + 1)) & 0x3ff);
+    }
+    setHudLine(ppu, f, y, y >= VIEW_STEP);
+    for(int i = 0; i < 128; i++) {
+      int oy = ppu->oam[i * 2] >> 8;
+      int sh;
+      if(shift[i] != PPU_NO_GROUND) {
+        sh = shift[i];
+        if(oy >= 224) oy -= 256;  // partly above the top
+      } else if(oy < 224) {
+        sh = f->objDy[y >= VIEW_STEP][i];
+      } else {
+        sh = 0;
+      }
+      ppu->objShift[i] = (int16_t) sh;
+      if(sh) {
+        int ny = oy + sh;
+        ppu->oam[i * 2] = (uint16_t) ((ppu->oam[i * 2] & 0xff) | ((ny < 224 ? ny & 0xff : 0xf0) << 8));
+      }
+    }
+    ppu_runLine(ppu, y + 1);
+    ppu->hudLine = NULL;
+  }
+  f->tall = false;
+  ppu->lineLeft = 0;
+  ppu->lineRight = 256;
+  ppu->hudMargin = 0;
+  ppu->lineOut = NULL;
+}
+
 // Redraws the screen from the line states in f->lines.
 static void composeFrame(Ppu* ppu, PpuFullView* f, uint8_t flags, int m) {
   bool side = (flags & PPU_SIDE_BY_SIDE) && m > 0;
@@ -998,6 +1216,13 @@ static void composeFrame(Ppu* ppu, PpuFullView* f, uint8_t flags, int m) {
   }
   if(full && ppu->rivalView) {
     composeRival(ppu, f, flags, m);
+    return;
+  }
+  if((flags & PPU_TALL_ROAD) && ppu->tallRow > 0 && !full) {
+    composeTall(ppu, f, m);
+    ppu->fullComposing = false;
+    useVram(ppu, f, false);
+    loadState(ppu, f->live);
     return;
   }
   if(full) {

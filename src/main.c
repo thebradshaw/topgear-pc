@@ -15,6 +15,7 @@
 #include "input_script.h"
 #include "port/port.h"
 #include "rom.h"
+#include "paths.h"
 #include "sha256.h"
 #include "wheel.h"
 
@@ -88,6 +89,7 @@ static struct {
   bool recordedFullView;
   bool tallRoad;  // full view with the road twice as tall, filling the screen (F9 again, --tall-road)
   bool recordedTallRoad;
+  bool tallRoad2;  // Top Gear 2 and 3000: the 1-player road drawn twice as tall (F9, --tall-road)
   bool rivalView;  // full view keeping the computer rival's view in the bottom quarter (F9, --rival-view)
   bool recordedRivalView;
   bool mapTop;  // full view: the map at the top left instead of above the gear
@@ -99,6 +101,11 @@ static struct {
   bool recordedGhost;
   bool infiniteFuel;  // cheat: the players' cars never use fuel (Tab menu, --infinite-fuel)
   bool recordedInfiniteFuel;
+  // Analog steering (Tab menu, --analog-steer): the wheel's angle or a gamepad's left stick
+  // turns by as much as it's pushed, not the original's all-or-nothing LEFT/RIGHT.
+  bool analogSteer;
+  int16_t analog[3];  // this frame's angle for players 1 and 2 (-4096 .. 4096, 0: none)
+  int16_t recordedAnalog[3];
   char ghostPath[2400];  // where the best races are kept; empty when there is nowhere
   bool autoSave;  // enhancement: countries reached are remembered between sessions (Shift+F1, --auto-save)
   uint8_t saved[3];  // the countries open at each skill level, as saved
@@ -120,9 +127,11 @@ static bool findRom(const char* romArg, TgRom* rom, char* message, size_t messag
     return false;
   }
   const char* base = SDL_GetBasePath();
-  for(size_t i = 0; i < SDL_arraysize(defaultRomNames); i++) {
+  // Next to the program, then in its roms folder.
+  for(size_t i = 0; i < 2 * SDL_arraysize(defaultRomNames); i++) {
     char path[2048];
-    snprintf(path, sizeof(path), "%s%s", base ? base : "", defaultRomNames[i]);
+    snprintf(path, sizeof(path), "%s%s%s", base ? base : "", i < SDL_arraysize(defaultRomNames) ? "" : "roms/",
+             defaultRomNames[i % SDL_arraysize(defaultRomNames)]);
     TgRomStatus status = tg_rom_load_any(path, rom);
     if(status == TG_ROM_OK) return true;
     if(status != TG_ROM_NOT_FOUND) {
@@ -141,7 +150,7 @@ static bool findRom(const char* romArg, TgRom* rom, char* message, size_t messag
 
 // Top Gear 3000's DSP-4 firmware: the file given with --dsp, else dsp4.bin next to the ROM given, or next to the program.
 static bool loadDspFirmware(const char* romArg, const char* dspArg) {
-  char paths[3][2048];
+  char paths[4][2048];
   int n = 0;
   if(dspArg) snprintf(paths[n++], sizeof(paths[0]), "%s", dspArg);
   if(romArg) {
@@ -153,6 +162,7 @@ static bool loadDspFirmware(const char* romArg, const char* dspArg) {
   }
   const char* base = SDL_GetBasePath();
   snprintf(paths[n++], sizeof(paths[0]), "%sdsp4.bin", base ? base : "");
+  snprintf(paths[n++], sizeof(paths[0]), "%sroms/dsp4.bin", base ? base : "");
   for(int i = 0; i < n; i++) {
     size_t size = 0;
     void* data = SDL_LoadFile(paths[i], &size);
@@ -233,9 +243,8 @@ static void parseControls(const char* text) {
 }
 
 static void loadControls(void) {
-  const char* base = SDL_GetBasePath();
   char path[2048];
-  snprintf(path, sizeof(path), "%scontrols.txt", base ? base : "");
+  if(!tg_data_path(path, sizeof(path), "controls.txt")) { parseControls(kDefaultControls); return; }
   size_t size;
   char* text = SDL_LoadFile(path, &size);
   if(text) {
@@ -254,6 +263,23 @@ static uint16_t keyToButton(SDL_Keycode key, int player) {
   return b;
 }
 
+// Analog steering from a gamepad's left stick: -4096 .. 4096, 0 inside the dead zone. A
+// gentle curve (power 1.5) gives finer control near the middle; the stick's outer edge is
+// full lock, exactly the original's button.
+static int16_t padAnalog(SDL_Gamepad* pad) {
+  if(pad == NULL) return 0;
+  float x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) / 32767.0f;
+  float a = SDL_fabsf(x);
+  const float dead = 0.15f, full = 0.92f;
+  if(a <= dead) return 0;
+  float t = (a - dead) / (full - dead);
+  if(t > 1) t = 1;
+  t = t * SDL_sqrtf(t);
+  int v = (int) (t * 4096.0f + 0.5f);
+  if(v < 1) v = 1;
+  return (int16_t) (x < 0 ? -v : v);
+}
+
 static uint16_t padButtons(SDL_Gamepad* pad) {
   if(pad == NULL) return 0;
   uint16_t b = 0;
@@ -263,8 +289,13 @@ static uint16_t padButtons(SDL_Gamepad* pad) {
   const Sint16 dead = 16000;
   Sint16 x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
   Sint16 y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
-  if(x < -dead) b |= TG_BTN_LEFT;
-  if(x > dead) b |= TG_BTN_RIGHT;
+  if(app.analogSteer && padAnalog(pad) != 0) {
+    // Analog steering: held from the stick's small dead zone on (the angle goes to the game).
+    b |= padAnalog(pad) < 0 ? TG_BTN_LEFT : TG_BTN_RIGHT;
+  } else if(!app.analogSteer) {
+    if(x < -dead) b |= TG_BTN_LEFT;
+    if(x > dead) b |= TG_BTN_RIGHT;
+  }
   if(y < -dead) b |= TG_BTN_UP;
   if(y > dead) b |= TG_BTN_DOWN;
   // Triggers double as shoulder buttons.
@@ -320,8 +351,7 @@ static void saveWheelConfig(void) {
 
 static void loadWheelConfig(void) {
   tg_wheel_default_config(&app.wheelCfg);
-  const char* base = SDL_GetBasePath();
-  snprintf(app.wheelPath, sizeof(app.wheelPath), "%swheel.txt", base ? base : "");
+  tg_data_path(app.wheelPath, sizeof(app.wheelPath), "wheel.txt");
   char* text = SDL_LoadFile(app.wheelPath, NULL);
   if(text) {
     tg_wheel_parse_config(&app.wheelCfg, text);
@@ -458,6 +488,7 @@ static uint16_t wheelButtons(void) {
   TgWheelGameButtons game;
   tg_wheel_game_buttons(app.gameId, tg_game_wram(app.game), &game);
   bool menuPressed = false;
+  app.wheelCfg.analog = app.analogSteer;
   uint16_t b = tg_wheel_frame(&app.wheelCfg, &app.wheelState, &in, &game, &menuPressed);
   if(menuPressed) openMenu();
   return b;
@@ -472,9 +503,10 @@ typedef struct {
 static const Setting kSettings[] = {
   {"fullscreen", &app.fullscreen}, {"integer_scale", &app.integerScale}, {"rumble", &app.rumble}, {"keep_music", &app.keepMusic},
   {"smooth", &app.smooth}, {"full_view", &app.fullView},
-  {"tall_road", &app.tallRoad}, {"rival_view", &app.rivalView}, {"map_top", &app.mapTop}, {"speed_bottom", &app.speedBottom}, {"wide", &app.wide}, {"side_by_side", &app.sideBySide},
+  {"tall_road", &app.tallRoad}, {"tall_road2", &app.tallRoad2}, {"rival_view", &app.rivalView}, {"map_top", &app.mapTop}, {"speed_bottom", &app.speedBottom}, {"wide", &app.wide}, {"side_by_side", &app.sideBySide},
   {"ghost", &app.ghost}, {"auto_save", &app.autoSave}, {"high_fps", &app.highFps}, {"tv_colour", &app.tvColour},
   {"vsync", &app.vsync}, {"wheel", &app.wheelOn}, {"infinite_fuel", &app.infiniteFuel},
+  {"analog_steer", &app.analogSteer},
 };
 
 static void loadSettings(void) {
@@ -546,6 +578,9 @@ static void loadProgress(void) {
   SDL_free(text);
 }
 
+// The tall road setting of the game being played (Top Gear's is part of its full view).
+static bool* tallSetting(void) { return app.gameId == TG_GAME_TOPGEAR ? &app.tallRoad : &app.tallRoad2; }
+
 static void updateTitle(void) {
   saveSettings();
   char title[192];
@@ -554,6 +589,7 @@ static void updateTitle(void) {
            app.smooth && app.smoothOk ? ", smooth motion" : "",
            app.fullView && !app.plain ? (app.rivalView ? ", full-screen view with rival" : app.tallRoad ? ", full-screen view (tall road)" : ", full-screen view") : "", app.rumble ? ", rumble" : "");
   if(app.wide && app.wideOk) SDL_strlcat(title, ", widescreen", sizeof(title));
+  if(app.tallRoad2 && app.plain && app.wideOk) SDL_strlcat(title, ", tall road", sizeof(title));
   if(app.sideBySide && app.extrasOk) SDL_strlcat(title, ", side by side", sizeof(title));
   if(app.ghost && app.ghostOk) SDL_strlcat(title, ", ghost car", sizeof(title));
   if(app.infiniteFuel && app.wideOk) SDL_strlcat(title, ", infinite fuel", sizeof(title));
@@ -627,16 +663,8 @@ static void present(void) {
 }
 
 static void startRecording(void) {
-  const char* base = SDL_GetBasePath();
   char dir[2048];
-  snprintf(dir, sizeof(dir), "%srecordings", base ? base : "");
-  if(!SDL_CreateDirectory(dir)) {
-    char* pref = SDL_GetPrefPath("topgear-pc", "Top Gear");
-    if(pref == NULL) return;
-    snprintf(dir, sizeof(dir), "%srecordings", pref);
-    SDL_free(pref);
-    if(!SDL_CreateDirectory(dir)) return;
-  }
+  if(!tg_data_path(dir, sizeof(dir), "recordings") || !SDL_CreateDirectory(dir)) return;
   SDL_Time now;
   SDL_DateTime t;
   SDL_GetCurrentTime(&now);
@@ -797,17 +825,30 @@ static void uploadPicture(void) {
 
 static void runFrame(int samples) {
   uint16_t input[3] = {0, app.keys[1] | padButtons(app.pads[0]) | wheelButtons(), app.keys[2] | padButtons(app.pads[1])};
+  // Analog steering: player 1's wheel (when turned) or first gamepad, player 2's gamepad.
+  app.analog[1] = app.analog[2] = 0;
+  if(app.analogSteer && app.wideOk) {
+    app.analog[1] = app.wheel && app.wheelState.analog ? app.wheelState.analog : padAnalog(app.pads[0]);
+    app.analog[2] = padAnalog(app.pads[1]);
+    for(int p = 1; p <= 2; p++) {
+      // A stick held one way while the keys press the other: the keys win.
+      uint16_t want = app.analog[p] < 0 ? TG_BTN_LEFT : TG_BTN_RIGHT;
+      if(app.analog[p] && (input[p] & (TG_BTN_LEFT | TG_BTN_RIGHT)) != want) app.analog[p] = 0;
+    }
+  }
   bool reset = app.resetRequested;
   app.resetRequested = false;
   if(app.replaying) {
     tg_input_script_advance(&app.replay, app.frame);
     input[1] = app.replay.state[1];
     input[2] = app.replay.state[2];
+    app.analog[1] = app.replay.steer[1];
+    app.analog[2] = app.replay.steer[2];
     reset = app.replay.resetPending;
     app.replay.resetPending = false;
     if(app.replay.smooth != app.smooth) { app.smooth = app.replay.smooth; updateTitle(); }
     if(app.replay.fullview != app.fullView) { app.fullView = app.replay.fullview; updateTitle(); }
-    if(app.replay.tallRoad != app.tallRoad) { app.tallRoad = app.replay.tallRoad; updateTitle(); }
+    if(app.replay.tallRoad != *tallSetting()) { *tallSetting() = app.replay.tallRoad; updateTitle(); }
     if(app.replay.rivalView != app.rivalView) { app.rivalView = app.replay.rivalView; updateTitle(); }
     if((app.replay.wide > 0) != app.wide) { app.wide = app.replay.wide > 0; updateTitle(); }
     if(app.replay.sideBySide != app.sideBySide) { app.sideBySide = app.replay.sideBySide; updateTitle(); }
@@ -829,12 +870,15 @@ static void runFrame(int samples) {
     if(app.highFps != tg_port_interp) tg_game_set_interp(app.game, app.highFps);
   } else if(app.wideOk) {
     if(margin != tg_port_wide_margin) tg_game_set_wide(app.game, margin);
+    tg_game_set_tall_road(app.game, app.tallRoad2);
     if(app.ghost != tg_port_ghost) tg_game_set_ghost(app.game, app.ghost);
   }
   if(app.gameId == TG_GAME_TOPGEAR2 && app.wideOk) {
     if(app.sideBySide != tg_port_side_by_side) tg_game_set_side_by_side(app.game, app.sideBySide);
   }
   tg_game_set_infinite_fuel(app.game, app.infiniteFuel && app.wideOk);
+  tg_game_set_analog_steer(app.game, 1, app.analog[1]);
+  tg_game_set_analog_steer(app.game, 2, app.analog[2]);
   tg2_autosave = app.autoSave && !app.replaying && app.gameId == TG_GAME_TOPGEAR2 && !app.original;
   if(app.record) {
     if(reset) fprintf(app.record, "%u reset\n", app.frame);
@@ -846,9 +890,9 @@ static void runFrame(int samples) {
       fprintf(app.record, "%u fullview %s\n", app.frame, app.fullView ? "on" : "off");
       app.recordedFullView = app.fullView;
     }
-    if(app.tallRoad != app.recordedTallRoad) {
-      fprintf(app.record, "%u tallroad %s\n", app.frame, app.tallRoad ? "on" : "off");
-      app.recordedTallRoad = app.tallRoad;
+    if(*tallSetting() != app.recordedTallRoad) {
+      fprintf(app.record, "%u tallroad %s\n", app.frame, *tallSetting() ? "on" : "off");
+      app.recordedTallRoad = *tallSetting();
     }
     if(app.rivalView != app.recordedRivalView) {
       fprintf(app.record, "%u rivalview %s\n", app.frame, app.rivalView ? "on" : "off");
@@ -871,6 +915,11 @@ static void runFrame(int samples) {
       app.recordedInfiniteFuel = app.infiniteFuel;
     }
     for(int p = 1; p <= 2; p++) {
+      if(app.analog[p] != app.recordedAnalog[p]) {
+        // A percent with two decimals reads back as exactly this value.
+        fprintf(app.record, "%u steer %d %.2f\n", app.frame, p, app.analog[p] * 100.0 / 4096);
+        app.recordedAnalog[p] = app.analog[p];
+      }
       if(input[p] != app.recorded[p] || (app.frame == 0 && p == 1)) {
         char names[96];
         tg_format_buttons(input[p], names, sizeof(names));
@@ -955,7 +1004,7 @@ static void runFrame(int samples) {
 
 typedef enum {
   MI_RESUME, MI_ASPECT, MI_FILTER, MI_INTEGER, MI_FULLSCREEN, MI_WIDE, MI_FULLVIEW, MI_MAPPOS, MI_SPEEDPOS, MI_SIDE,
-  MI_COLOUR, MI_VSYNC, MI_SMOOTH, MI_HIGHFPS, MI_GHOST, MI_FUEL, MI_AUTOSAVE, MI_RUMBLE, MI_MUSIC, MI_WHEEL, MI_WHEELSET, MI_SWAP, MI_KEYS,
+  MI_COLOUR, MI_VSYNC, MI_SMOOTH, MI_HIGHFPS, MI_GHOST, MI_FUEL, MI_AUTOSAVE, MI_RUMBLE, MI_MUSIC, MI_ANALOG, MI_WHEEL, MI_WHEELSET, MI_SWAP, MI_KEYS,
   MI_KEYS2, MI_PADS, MI_RESET, MI_QUIT, MI_COUNT
 } MenuItem;
 
@@ -993,8 +1042,14 @@ static void setWide(bool on) {
 }
 
 // Off, then full view with the original's low horizon, then with a tall road, then with
-// the rival's view kept in the bottom quarter.
+// the rival's view kept in the bottom quarter. Top Gear 2 and 3000 already fill the
+// screen: there it turns the tall road on and off.
 static void stepFullView(void) {
+  if(app.gameId != TG_GAME_TOPGEAR) {
+    if(app.wideOk) app.tallRoad2 = !app.tallRoad2;
+    updateTitle();
+    return;
+  }
   if(!app.fullView) app.fullView = true;
   else if(app.rivalView) app.fullView = app.tallRoad = app.rivalView = false;
   else if(!app.tallRoad) app.tallRoad = true;
@@ -1032,9 +1087,8 @@ static void bindingNames(int button, bool pad, int player, char* out, size_t siz
 }
 
 static void saveControls(void) {
-  const char* base = SDL_GetBasePath();
   char path[2048];
-  snprintf(path, sizeof(path), "%scontrols.txt", base ? base : "");
+  if(!tg_data_path(path, sizeof(path), "controls.txt")) return;
   FILE* f = fopen(path, "w");
   if(f == NULL) return;
   // The comment lines of the defaults, then the bindings.
@@ -1076,7 +1130,9 @@ static void menuItemText(int i, char* out, size_t size) {
     case MI_INTEGER: snprintf(out, size, "Integer scaling    %s", onOff(app.integerScale)); break;
     case MI_FULLSCREEN: snprintf(out, size, "Fullscreen         %s", onOff(app.fullscreen)); break;
     case MI_WIDE: snprintf(out, size, "Widescreen         %s", onOff(app.wide)); break;
-    case MI_FULLVIEW: snprintf(out, size, "Full-screen view   %s", !app.fullView ? "off" : app.rivalView ? "on, with rival" : app.tallRoad ? "on, tall road" : "on"); break;
+    case MI_FULLVIEW:
+      if(app.gameId != TG_GAME_TOPGEAR) { snprintf(out, size, "Tall road          %s", app.wideOk ? onOff(app.tallRoad2) : "not with --original"); break; }
+      snprintf(out, size, "Full-screen view   %s", !app.fullView ? "off" : app.rivalView ? "on, with rival" : app.tallRoad ? "on, tall road" : "on"); break;
     case MI_MAPPOS: snprintf(out, size, "  Map              %s", app.mapTop ? "top" : "bottom"); break;
     case MI_SPEEDPOS: snprintf(out, size, "  Speed and time   %s", app.speedBottom ? "bottom" : "top"); break;
     case MI_SIDE: snprintf(out, size, "2P side by side    %s", onOff(app.sideBySide)); break;
@@ -1089,6 +1145,7 @@ static void menuItemText(int i, char* out, size_t size) {
     case MI_COLOUR: snprintf(out, size, "Colours            %s", app.tvColour ? "as on a TV" : "exact"); break;
     case MI_RUMBLE: snprintf(out, size, "Rumble             %s", onOff(app.rumble)); break;
     case MI_MUSIC: snprintf(out, size, "Keep music whole   %s", app.keepMusicOk ? onOff(app.keepMusic) : "Top Gear 2 only"); break;
+    case MI_ANALOG: snprintf(out, size, "Analog steering    %s", app.wideOk ? onOff(app.analogSteer) : "not with --original"); break;
     case MI_WHEEL: snprintf(out, size, "Racing wheel       %s", app.wheelOn ? (app.wheel ? "on (experimental)" : "on, none found") : "off (experimental)"); break;
     case MI_WHEELSET: snprintf(out, size, "Racing wheel set-up..."); break;
     case MI_SWAP: snprintf(out, size, "Swap gamepads      P1: %s", app.pads[0] ? SDL_GetGamepadName(app.pads[0]) : "none"); break;
@@ -1245,6 +1302,7 @@ static void menuActivate(int dir) {
     case MI_FUEL: if(!locked && app.wideOk) { app.infiniteFuel = !app.infiniteFuel; updateTitle(); } break;
     case MI_AUTOSAVE: app.autoSave = !app.autoSave; updateTitle(); break;
     case MI_RUMBLE: app.rumble = !app.rumble; updateTitle(); break;
+    case MI_ANALOG: if(app.wideOk) { app.analogSteer = !app.analogSteer; saveSettings(); } break;
     case MI_WHEEL: setWheelOn(!app.wheelOn); saveSettings(); break;
     case MI_WHEELSET: menu.page = 4; menu.sel = WI_NAME; menu.learn = -1; break;
     case MI_MUSIC:
@@ -1429,12 +1487,11 @@ int main(int argc, char** argv) {
   // Remembered options first; the command line can turn more on.
   app.aspect = ASPECT_4_3;
   app.vsync = true;
-  char* prefDir = SDL_GetPrefPath("topgear-pc", "Top Gear");
-  if(prefDir) {
-    snprintf(app.settingsPath, sizeof(app.settingsPath), "%ssettings.txt", prefDir);
-    snprintf(app.progressPath, sizeof(app.progressPath), "%sprogress.txt", prefDir);
-    snprintf(app.password2Path, sizeof(app.password2Path), "%spassword2.txt", prefDir);
-    SDL_free(prefDir);
+  // Portable: kept next to topgear.exe (see paths.h).
+  if(tg_data_dir()[0]) {
+    tg_data_path(app.settingsPath, sizeof(app.settingsPath), "settings.txt");
+    tg_data_path(app.progressPath, sizeof(app.progressPath), "progress.txt");
+    tg_data_path(app.password2Path, sizeof(app.password2Path), "password2.txt");
     loadSettings();
     loadProgress();
     loadPassword2();
@@ -1453,7 +1510,7 @@ int main(int argc, char** argv) {
     else if(strcmp(argv[i], "--keep-music") == 0) app.keepMusic = true;
     else if(strcmp(argv[i], "--smooth-scaling") == 0) {}  // removed; still accepted
     else if(strcmp(argv[i], "--full-view") == 0) app.fullView = true;
-    else if(strcmp(argv[i], "--tall-road") == 0) app.tallRoad = true;
+    else if(strcmp(argv[i], "--tall-road") == 0) app.tallRoad = app.tallRoad2 = true;
     else if(strcmp(argv[i], "--rival-view") == 0) app.rivalView = true;
     else if(strcmp(argv[i], "--map-top") == 0) app.mapTop = true;
     else if(strcmp(argv[i], "--speed-bottom") == 0) app.speedBottom = true;
@@ -1461,6 +1518,7 @@ int main(int argc, char** argv) {
     else if(strcmp(argv[i], "--side-by-side") == 0) app.sideBySide = true;
     else if(strcmp(argv[i], "--ghost") == 0) app.ghost = true;
     else if(strcmp(argv[i], "--infinite-fuel") == 0) app.infiniteFuel = true;
+    else if(strcmp(argv[i], "--analog-steer") == 0) app.analogSteer = true;
     else if(strcmp(argv[i], "--auto-save") == 0) app.autoSave = true;
     else if(strcmp(argv[i], "--tv-colour") == 0) app.tvColour = true;
     else if(strcmp(argv[i], "--high-fps") == 0) app.highFps = app.smooth = true;
@@ -1521,11 +1579,9 @@ int main(int argc, char** argv) {
   }
   if(record) startRecording();
   // Ghost cars: the best race on each course, kept with the settings.
-  char* pref = SDL_GetPrefPath("topgear-pc", "Top Gear");
-  if(pref) {
-    // One file per game: Top Gear 2's courses are numbered differently.
-    snprintf(app.ghostPath, sizeof(app.ghostPath), app.gameId == TG_GAME_TOPGEAR2 ? "%sghosts2.bin" : app.gameId == TG_GAME_TOPGEAR3000 ? "%sghosts3.bin" : "%sghosts.bin", pref);
-    SDL_free(pref);
+  // One file per game: Top Gear 2's courses are numbered differently.
+  if(tg_data_path(app.ghostPath, sizeof(app.ghostPath),
+                  app.gameId == TG_GAME_TOPGEAR2 ? "ghosts2.bin" : app.gameId == TG_GAME_TOPGEAR3000 ? "ghosts3.bin" : "ghosts.bin")) {
     if(app.ghostOk) tg_game_load_ghosts(app.game, app.ghostPath);
   }
 

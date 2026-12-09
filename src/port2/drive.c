@@ -65,16 +65,29 @@ static uint8_t wb(uint16_t a) { return g_ram[ad(a)]; }
 static void wbs(uint16_t a, uint8_t v) { g_ram[ad(a)] = v; }
 static uint16_t frames(void) { return ram16(0x00F8); }
 
-// The slide from steering into a bend ($48) moves the car sideways once an update, not
-// scaled by the frames. Smooth motion updates three times as often, so there it moves a
-// third each time (the rest carried to the next), or the car slid three times as far in
-// the bends and steered differently from the original.
-static uint16_t slide_third(uint16_t a) {
-  static int32_t rest[2];
-  int32_t v = (int16_t) a + rest[g_p2];
+// Smooth motion runs three updates for each of the original's (its race takes three frames
+// an update; $F8 = 1 instead of 3). Most of the car's movement is scaled by $F8, but some of
+// the original's arithmetic leaves the same amount once an update whatever $F8 is: the
+// slide from steering into a bend ($48), a borrow that takes one more off the nitro and
+// slow-down counters, a carry lost from the road's push in the bends. There those amounts
+// go a third at a time (the rest carried to the next update), so they add up to the
+// original's per second; otherwise the nitro ran out sooner and the bends pushed the car out
+// three times as hard.
+enum { THIRD_SLIDE, THIRD_NITRO, THIRD_SLOW, THIRD_CURVE, THIRD_COUNT };
+static int32_t g_third_rest[2][THIRD_COUNT];
+static int32_t third(int slot, int32_t v) {
+  int32_t* rest = &g_third_rest[g_p2][slot];
+  v += *rest;
   int32_t q = v / 3;
-  rest[g_p2] = v - q * 3;
-  return (uint16_t) (int16_t) q;
+  *rest = v - q * 3;
+  return q;
+}
+static uint16_t slide_third(uint16_t a) { return (uint16_t) (int16_t) third(THIRD_SLIDE, (int16_t) a); }
+// The extra one a clear carry takes off a counter: every update in the original's pace, one
+// in three with smooth motion.
+static uint16_t extra_tick(int slot, bool cy) {
+  if(cy) return 0;
+  return tg_port_race_frames == 1 ? (uint16_t) third(slot, 1) : 1;
 }
 static uint8_t frames8(void) { return g_ram[0x00F8]; }
 // Track data for the car's position ($7E:9000, player 2's at $7E:9400).
@@ -143,13 +156,30 @@ static void add_damage(uint16_t at, uint16_t v) {
   if(w(at) < 0x2000) ws(at, (uint16_t) (w(at) + v));
 }
 
+// A car held against a wall scrapes it on every update. With smooth motion (three updates
+// for each of the original's) the knock and the halved speed count once in three frames;
+// the scrapes between only push the car off the wall. True for those.
+static bool scrape_again(void) {
+  static uint16_t last[2];
+  if(tg_port_race_frames != 1) return false;
+  uint16_t now = ram16(0x001A);
+  if((uint16_t) (now - last[g_p2]) < 3) {
+    uint16_t push = neg(w(0x0206)) ? 0x0600 : 0xFA00;
+    g_y = push;
+    zs(0x46, push);
+    return true;
+  }
+  last[g_p2] = now;
+  return false;
+}
 // $A1D5: scraping along a wall: it pushes the car away, and knocks count up ($40) to a
 // spin or a crash.
 static void scrape(void) {
-  uint16_t a = (uint16_t) ((absw(z(0x10)) >> 3) + z(0x40));
-  zs(0x40, a);
+  if(scrape_again()) return;
   bool left = neg(w(0x0206));
   uint16_t push = left ? 0x0600 : 0xFA00;
+  uint16_t a = (uint16_t) ((absw(z(0x10)) >> 3) + z(0x40));
+  zs(0x40, a);
   if(a >= 0x0600) {
     zor(0x34, 0x0100);
     zs(0xCA, 0);
@@ -742,6 +772,31 @@ static void torque(uint16_t v, bool doubled) {
 
 // $0B:9AE3 etc. are bank $00 helpers; see the call sites.
 
+// $9582: how far the road's curve c ($9010) pushes the car outwards this update, for the
+// distance moved d0 ($D0): |d0 * 1.5| * (c * $50 / 256) / 256, the way the original
+// multiplies it (in two parts, without the carry between them). Leaves $DE-$E4 as it does.
+static int32_t curve_push(uint16_t c, uint16_t d0) {
+  m7a(c);
+  m7b(0x50);
+  zs(0xDE, rd16(0x2135));
+  uint16_t a = absw((uint16_t) (asr(d0) + d0));
+  m7a(a);
+  m7b(zb(0xDE));
+  g_ram[DPB + 0xE3] = 0;
+  g_ram[DPB + 0xE2] = rd(0x2136);
+  if(g_ram[DPB + 0xE2] & 0x80) g_ram[DPB + 0xE3] = 0xFF;
+  ram16_set(DPB + 0xE0, rd16(0x2134));
+  uint8_t b = zb(0xDF);
+  if(zb(0xDE) & 0x80) b++;
+  m7b(b);
+  unsigned s = rd(0x2134) + g_ram[DPB + 0xE1];
+  g_ram[DPB + 0xE1] = (uint8_t) s;
+  uint16_t p = (uint16_t) (rd16(0x2135) + ram16(DPB + 0xE2));  // clc: no carry from $E1
+  ram16_set(DPB + 0xE2, p);
+  ram16_set(DPB + 0xE4, neg(p) ? 0xFFFF : 0);
+  return (int32_t) (int16_t) p * 256 + g_ram[DPB + 0xE1];
+}
+
 static void run(TgRegs* r) {
   g_r = r;
   uint16_t d0 = r->d;
@@ -828,8 +883,9 @@ static void run(TgRegs* r) {
   }
   if(z(0x64) == 0) {
     if(z(0x2C) != 0) {
-      uint16_t a = (uint16_t) (z(0x2C) - frames() - !cy);
-      bool borrow = (uint32_t) frames() + !cy > z(0x2C);
+      uint16_t tick = extra_tick(THIRD_NITRO, cy);
+      uint16_t a = (uint16_t) (z(0x2C) - frames() - tick);
+      bool borrow = (uint32_t) frames() + tick > z(0x2C);
       cy = !borrow;
       if(a == 0 || borrow) {
         zs(0x2C, 0);
@@ -854,8 +910,9 @@ static void run(TgRegs* r) {
   {
     uint16_t x = 0;
     if(z(0x64)) {
-      uint16_t a = (uint16_t) (z(0x64) - frames() - !cy);
-      bool borrow = (uint32_t) frames() + !cy > z(0x64);
+      uint16_t tick = extra_tick(THIRD_SLOW, cy);
+      uint16_t a = (uint16_t) (z(0x64) - frames() - tick);
+      bool borrow = (uint32_t) frames() + tick > z(0x64);
       if(a != 0 && !borrow) {
         x = a;
         zs(0xBC, 0);
@@ -1107,6 +1164,8 @@ drag_done:
     }
   }
   // Steering left ($82) and right ($84).
+  int32_t released = (int32_t) ((uint32_t) z(0x39) << 8 | zb(0x38));  // analog steering
+  released = (int32_t) ((uint32_t) released << 8) >> 8;
   if(w(0x0028) & z(0x82)) {
     m7a((uint16_t) (absw(z(0xD0)) >> 2));
     m7b(0x1A);
@@ -1130,6 +1189,7 @@ drag_done:
         e = (uint16_t) (e << 1);
       }
       ram16_set(DPB + 0xDE, e);
+      p = (uint16_t) tg_port_analog_scale(g_p2, p);  // analog steering: a share of the slide
       uint16_t b = (uint16_t) (p + z(0x48));
       if(!lt(b, 0x7000)) b = 0x7000;
       zs(0x48, b);
@@ -1161,6 +1221,7 @@ drag_done:
         e = (uint16_t) (e << 1);
       }
       ram16_set(DPB + 0xDE, e);
+      p = (uint16_t) tg_port_analog_scale(g_p2, p);  // analog steering: a share of the slide
       p = (uint16_t) ~p;
       uint16_t b = (uint16_t) (p + z(0x48) + 1);
       if(lt(b, 0x9000)) b = 0x9000;
@@ -1170,13 +1231,21 @@ drag_done:
       zs(0x4C, b);
     }
   }
-  // Skidding (|$4C| >= $100): flags in $70.
-  if(!lt(absw(z(0x4C)), 0x0100)) {
+  // Skidding (|$4C| >= $100): flags in $70 (the tyres squeal).
+  // The original adds three frames' worth of steering to $4C, tests it, then takes three
+  // frames' wear off. Smooth motion adds and wears off a frame's worth each update, so $4C
+  // never got near $100 and the tyres never squealed: there the test and the wear go once
+  // in three updates, on what the three added up to, as in the original.
+  static unsigned skid_updates[2];
+  bool skid_turn = tg_port_race_frames != 1 || ++skid_updates[g_p2] % 3 == 0;
+  if(!skid_turn) {
+  } else if(!lt(absw(z(0x4C)), 0x0100)) {
     zor(0x70, 0x0001);
     zor(0x70, neg(z(0x4C)) ? 0x0010 : 0x0008);
   } else {
     ws(0x0670, (uint16_t) (w(0x0670) & ~0x0019));
   }
+  uint16_t skid_wear = tg_port_race_frames != 1 ? frames() : skid_turn ? 3 : 0;
   for(uint16_t x = frames(); x; x--) {
     uint16_t a = w(0x0648);
     if(neg(a)) {
@@ -1187,7 +1256,9 @@ drag_done:
       if(neg(a)) a = 0;
     }
     ws(0x0648, a);
-    a = w(0x064C);
+  }
+  for(uint16_t x = skid_wear; x; x--) {
+    uint16_t a = w(0x064C);
     if(neg(a)) {
       a = (uint16_t) (a + 0x0080);
       if(!neg(a)) a = 0;
@@ -1211,6 +1282,18 @@ drag_done:
     } else {
       a = (uint16_t) (0 - a);
       if(!lt(a, rd16(0x2135))) zs(0x39, (uint16_t) (0 - rd16(0x2135)));
+    }
+    if(tg_port_analog_steer[g_p2]) {
+      // Analog steering: the stick's share of the lock this speed allows ($7F at most).
+      uint16_t lock = rd16(0x2135);
+      if(neg(lock) || !lt(lock, 0x007F)) lock = 0x007F;
+      int32_t now = (int32_t) ((uint32_t) z(0x39) << 8 | zb(0x38));
+      now = (int32_t) ((uint32_t) now << 8) >> 8;
+      int32_t v = tg_port_analog_limit(g_p2, now, released, (int32_t) lock << 8 | 0xFF);
+      if(v != now) {
+        zbs(0x38, (uint8_t) v);
+        zs(0x39, (uint16_t) (v >> 8));
+      }
     }
   }
   {
@@ -1257,27 +1340,20 @@ drag_done:
       zs(0x48, 0);
       zs(0x4C, 0);
     }
-    m7a(track((uint16_t) (0x10 + x)));
-    m7b(0x50);
-    zs(0xDE, rd16(0x2135));
-    uint16_t a = absw((uint16_t) (asr(z(0xD0)) + z(0xD0)));
-    m7a(a);
-    m7b(zb(0xDE));
-    g_ram[DPB + 0xE3] = 0;
-    g_ram[DPB + 0xE2] = rd(0x2136);
-    if(g_ram[DPB + 0xE2] & 0x80) g_ram[DPB + 0xE3] = 0xFF;
-    ram16_set(DPB + 0xE0, rd16(0x2134));
-    uint8_t b = zb(0xDF);
-    if(zb(0xDE) & 0x80) b++;
-    m7b(b);
-    unsigned s = rd(0x2134) + g_ram[DPB + 0xE1];
-    g_ram[DPB + 0xE1] = (uint8_t) s;
-    uint16_t p = (uint16_t) (rd16(0x2135) + ram16(DPB + 0xE2));  // clc: no carry from $E1
-    ram16_set(DPB + 0xE2, p);
-    ram16_set(DPB + 0xE4, neg(p) ? 0xFFFF : 0);
-    uint32_t t = (uint32_t) ram16(DPB + 0xE1) + w(0x0204);
-    ws(0x0204, (uint16_t) t);
-    ws(0x0206, (uint16_t) (ram16(DPB + 0xE3) + w(0x0206) + (t >> 16)));
+    int32_t push;
+    if(tg_port_race_frames != 1) {
+      push = curve_push(c, z(0xD0));
+    } else {
+      // Smooth motion: a third of the push the original works out for three frames. The
+      // original loses a carry on most updates (an extra $100 outwards) and rounds down, the
+      // same amounts whatever the frames, so pushing a frame's worth each update pushed the
+      // car out of the bends much harder (the heavy, sliding feel).
+      uint16_t d0 = (uint16_t) ((int32_t) (int16_t) z(0x10) * 3 >> 2);
+      push = third(THIRD_CURVE, curve_push(c, d0));
+    }
+    uint32_t lat = ((uint32_t) w(0x0206) << 16 | w(0x0204)) + (uint32_t) push;
+    ws(0x0204, (uint16_t) lat);
+    ws(0x0206, (uint16_t) (lat >> 16));
   }
   // The track edges.
   {
@@ -1299,26 +1375,26 @@ drag_done:
         if(!neg(hi)) {
           uint16_t h = (uint16_t) (hi - (lo < 0xAA94));
           if(!neg(h)) {
-            call(0xA1D5, 0x9667, h, r->x);
+            if(!scrape_again()) call(0xA1D5, 0x9667, h, r->x);
             ws(0x0204, 0xAA94);
           }
         } else {
           uint16_t h = (uint16_t) (hi - 0xFFFF - (lo < 0x556C));
           if(neg(h)) {
-            call(0xA1D5, 0x9680, h, r->x);
+            if(!scrape_again()) call(0xA1D5, 0x9680, h, r->x);
             ws(0x0204, 0x556C);
           }
         }
       } else if((a & 2) && neg(hi)) {
         uint16_t h = (uint16_t) (hi - 0xFFFF - (lo < 0x256C));
         if(neg(h)) {
-          call(0xA1D5, 0x96A3, h, r->x);
+          if(!scrape_again()) call(0xA1D5, 0x96A3, h, r->x);
           ws(0x0204, 0x256C);
         }
       } else if((a & 4) && !neg(hi)) {
         uint16_t h = (uint16_t) (hi - (lo < 0xDA94));
         if(!neg(h)) {
-          call(0xA1D5, 0x96C6, h, r->x);
+          if(!scrape_again()) call(0xA1D5, 0x96C6, h, r->x);
           ws(0x0204, 0xDA94);
         }
       }

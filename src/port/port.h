@@ -45,6 +45,10 @@ uint8_t tg_pull8(void);
 void tg_call_jsl(TgRegs* r, uint32_t target, uint16_t ret, uint8_t mx);
 // CLI: lets IRQs in.
 void tg_cpu_cli(void);
+// An NMI the CPU hasn't taken yet. C code that turns NMIs on ($4200) while the vblank flag
+// is still up raises one at once, as the hardware does, but the CPU only takes it at the
+// next wait, where the original would already have run it.
+bool tg_cpu_nmi_pending(void);
 // SEI: keeps them out.
 void tg_cpu_sei(void);
 // For a TG_CALL_NONE routine that does end: the original code it jumps to when it
@@ -188,6 +192,23 @@ static inline uint16_t tg_port_smooth_step(int16_t* carry, uint16_t step) {
 // the computer drives use fuel as usual.
 extern bool tg_port_infinite_fuel;
 
+// Analog steering (an enhancement, off by default): each player's wheel or stick angle,
+// -4096 (full left) .. +4096 (full right); 0 when the player isn't steering with one (the
+// original's digital steering then runs untouched). The frontend holds LEFT or RIGHT while
+// the value isn't 0, so the original's steering code still runs; each game's steering then
+// caps the steering word at the stick's share of full lock (drive.c, port2/drive.c,
+// port3/engine.c). Full lock (4096) never caps, so it steers exactly like the button.
+// In all three games a positive steering word turns right.
+#define TG_ANALOG_FULL 4096
+extern int16_t tg_port_analog_steer[2];
+// The steering word after this update's turn (now), capped at the player's share of full
+// (the word's full-lock size). released is what the word would have been with the button
+// let go: a word over the cap (the stick just eased off) settles at the original's own
+// rate, never past the cap. Returns now when the player has no analog value.
+int32_t tg_port_analog_limit(int player, int32_t now, int32_t released, int32_t full);
+// The player's analog share 0..4096 of something the original does in full while turning.
+int32_t tg_port_analog_scale(int player, int32_t v);
+
 // Counts the race's top-of-frame interrupts (RaceIrqTop): changes every frame of a race.
 extern uint32_t tg_port_race_irqs;
 // Top Gear 2 and 3000: counts of each player's knocks and nitro bursts, for controller rumble.
@@ -199,6 +220,7 @@ extern uint32_t tg2_rumble_bump[2], tg2_rumble_nitro[2];
 // the PPU to redraw the next frame (tg_game_set_full_view and tg_game_set_wide connect
 // them).
 extern bool tg_port_full_view;
+extern bool tg_port_tall_road;  // Top Gear 2 / 3000: the 1-player race's road drawn twice as tall
 extern bool tg_port_side_by_side;  // 2 players in widescreen: the views side by side
 extern int tg_port_wide_margin;  // extra pixels on each side, 0 when off
 extern uint8_t tg_port_race_frame;
