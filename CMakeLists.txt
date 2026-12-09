@@ -300,6 +300,13 @@ if(TG2_TEST_ROM)
     --expect-wram 5bd9913bc3ae4478f33d01fe895f81b6dc0b516d577e46fd8868988a63eb05c3
     --expect-frame fb8b671a51ababd41681d7db39f9b55080ac67c622bb842b4025d9ef4d716141)
   set_tests_properties(tg2_keep_music PROPERTIES ENVIRONMENT TG_MUSIC_KEEP=1)
+  # Smooth motion drives like the original's pace: the nitro's length, the push in the bends
+  # and the tyres' squeal (they use amounts the original takes once an update).
+  find_package(Python3 COMPONENTS Interpreter QUIET)
+  if(Python3_FOUND)
+    add_test(NAME tg2_smooth_pace COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/tg2_smooth_pace.py
+      --bin $<TARGET_FILE:tg_headless> --rom ${TG2_TEST_ROM} --inputs ${CMAKE_SOURCE_DIR}/tests/inputs/topgear2)
+  endif()
 endif()
 set(TG3_TEST_ROM "" CACHE FILEPATH "Your Top Gear 3000 (USA) ROM, for its tests")
 set(TG3_TEST_DSP "" CACHE FILEPATH "The DSP-4 firmware (dsp4.bin, 8192 bytes), for Top Gear 3000's tests")
