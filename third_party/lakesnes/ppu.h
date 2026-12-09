@@ -174,6 +174,11 @@ struct Ppu {
   bool hudSpeedBottom;         // full view: the speedometer and timer go to the bottom right
   bool rivalView;             // full view: the computer rival's view stays, in the bottom quarter
   float roadScale;            // full view: how much taller the road is drawn (0: 1.3, horizon low as in the original)
+  // Tall road (Top Gear 2 and 3000, frames with PPU_TALL_ROAD): the row where the road
+  // starts on level ground; that much road is drawn twice as tall, up from the bottom.
+  int16_t tallRow;
+  int16_t tallAnchor;         // ... and the line the player's car stands on, which stays put
+  bool objGroundOrder;        // objGround is the object's place in the game's list (Top Gear 3000), not its line
   int wideMargin;             // widescreen: extra pixels on each side (0: off)
   uint32_t* wideBuffer;       // the wide picture, XRGB, (256 + 2 * wideMargin) x 224
   // The line being drawn: pixels lineLeft to lineRight - 1, into lineOut when set (else
@@ -202,6 +207,7 @@ struct Ppu {
 #define PPU_PIT_TOP 8       // the top view shows the pit stop scene (widescreen: nothing past its sides)
 #define PPU_PIT_BOTTOM 16   // the same for the bottom view
 #define PPU_NEW_PICTURE 32  // with interpSpans: the game's picture changed this frame
+#define PPU_TALL_ROAD 64    // a 1-player race frame of Top Gear 2 / 3000 drawn with a tall road (tallRow)
 
 #define PPU_NO_GROUND (-32768)
 #define PPU_NO_DEPTH (-32767)  // a line's scroll entry off the road

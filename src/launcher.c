@@ -62,7 +62,7 @@ typedef struct {
 
 enum {
   O_FULLSCREEN, O_VSYNC, O_ASPECT, O_FILTER, O_INTEGER, O_COLOUR,
-  O_WIDE, O_SIDE, O_FULLVIEW, O_MAP, O_SPEED,
+  O_WIDE, O_SIDE, O_TALL, O_FULLVIEW, O_MAP, O_SPEED,
   O_SMOOTH, O_HIGHFPS, O_GHOST, O_AUTOSAVE, O_RUMBLE, O_MUSIC, O_WHEEL, O_FUEL, O_COUNT
 };
 
@@ -83,6 +83,8 @@ static const Option kOptions[O_COUNT] = {
    "Races fill a wide screen: the road and scenery carry on past the original edges.", "F10"},
   {NULL, "2P side by side", "side_by_side", OPT_BOOL, {"Off", "On"}, 2,
    "With widescreen on, the two players' views sit side by side, each the full height of the screen.", "F12"},
+  {NULL, "Tall road", "tall_road2", OPT_BOOL, {"Off", "On"}, 2,
+   "In 1-player races the road is drawn twice as tall, as if seen from higher up: more road ahead, less sky. Your car and the dashboard stay where they are.", "F9"},
   {"Full-screen view", "1P full view", "full_view", OPT_FULLVIEW, {"Off", "On", "Tall road", "With rival"}, 4,
    "Your 1-player view fills the screen instead of sharing it with the computer's. Tall road: more road. With rival: your rival stays in the bottom quarter.", "F9"},
   {NULL, "Map", "map_top", OPT_CHOICE, {"Bottom", "Top"}, 2,
@@ -165,14 +167,16 @@ static bool gameReady(int g) {
 }
 
 // Which options each game supports: all of them in Top Gear. Top Gear 2 has no full-screen
-// view and Top Gear 3000 only the display options, widescreen, smooth motion, the ghost car
+// view (its tall road is an option of its own, which Top Gear has in the full view) and Top
+// Gear 3000 only the display options, widescreen, tall road, smooth motion, the ghost car
 // rumble and infinite fuel; high frame rate is Top Gear's only (Chris: smooth motion and VSync are enough),
 // and keeping the music whole is Top Gear 2's.
 static bool optionShown(int i) {
   if(i == O_MUSIC) return L.game == TG_GAME_TOPGEAR2;
   if(i == O_WHEEL) return true;  // all three games
+  if(i == O_TALL) return L.game != TG_GAME_TOPGEAR;
   if(L.game == TG_GAME_TOPGEAR2) return i != O_FULLVIEW && i != O_MAP && i != O_SPEED && i != O_HIGHFPS;
-  if(L.game == TG_GAME_TOPGEAR3000) return i <= O_COLOUR || i == O_WIDE || i == O_SMOOTH || i == O_GHOST || i == O_RUMBLE || i == O_FUEL;
+  if(L.game == TG_GAME_TOPGEAR3000) return i <= O_COLOUR || i == O_WIDE || i == O_TALL || i == O_SMOOTH || i == O_GHOST || i == O_RUMBLE || i == O_FUEL;
   return true;
 }
 

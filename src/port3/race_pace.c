@@ -35,7 +35,7 @@ static void pace(TgRegs* r, uint16_t bit, uint16_t resume) {
   for(;;) {
     // Widescreen and high frame rate: every frame shown while the race waits is a race
     // frame too (the picture built before the wait keeps its PPU_NEW_PICTURE).
-    if(tg_port_wide_margin || tg_port_interp) tg_port_race_frame |= tg3_race_flags;
+    if(tg_port_wide_margin || tg_port_interp || tg_port_tall_road) tg_port_race_frame |= tg3_race_flags;
     uint16_t b8 = ram16(0x00B8);
     if(!(b8 & bit) && ram16(0x00BA) >= frames && (bit != 2 || dashboard2P())) {
       b8 = ram16(0x00B8);
