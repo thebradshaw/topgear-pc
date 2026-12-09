@@ -199,6 +199,7 @@ extern uint32_t tg2_rumble_bump[2], tg2_rumble_nitro[2];
 // the PPU to redraw the next frame (tg_game_set_full_view and tg_game_set_wide connect
 // them).
 extern bool tg_port_full_view;
+extern bool tg_port_tall_road;  // Top Gear 2 / 3000: the 1-player race's road drawn twice as tall
 extern bool tg_port_side_by_side;  // 2 players in widescreen: the views side by side
 extern int tg_port_wide_margin;  // extra pixels on each side, 0 when off
 extern uint8_t tg_port_race_frame;

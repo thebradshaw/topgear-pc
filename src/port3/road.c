@@ -429,11 +429,12 @@ static const View kBottom = { 0x00B6, 0x019C, 0x033C, 0x019C, 0x033C, 0x00DC, 0x
 extern int tg3_obj_order;
 extern uint8_t tg3_race_flags;
 static void mark_race_frame(bool two) {
-  (void) two;  // 2 players side by side: not yet (the PPU's layout for it is Top Gear 1's)
-  bool frame = tg_port_wide_margin || tg_port_interp;
+  // 2 players side by side: not yet (the PPU's layout for it is Top Gear 1's).
+  // Tall road: 1 player only.
+  bool frame = tg_port_wide_margin || tg_port_interp || tg_port_tall_road;
   if(!frame && !tg_port_ghost) return;
   if(frame) {
-    tg3_race_flags = 1;  // PPU_RACE_FRAME
+    tg3_race_flags = (uint8_t) (1 | (tg_port_tall_road && !two ? 64 : 0));  // PPU_RACE_FRAME, PPU_TALL_ROAD
     tg_port_race_frame = (uint8_t) (tg3_race_flags | 32);  // and PPU_NEW_PICTURE
   }
   tg3_obj_order = 0x7000;

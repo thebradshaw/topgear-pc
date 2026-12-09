@@ -714,9 +714,11 @@ static void mode_setup(TgRegs* r, const ModeDma* d, size_t n) {
 
 void Tg2RaceVblank1P(TgRegs* r) {
   // Widescreen: this frame is a race frame, which the PPU redraws wider (PPU_RACE_FRAME).
-  if(tg_port_wide_margin || tg_port_interp) tg_port_race_frame = 1;
-  uint32_t db = (uint32_t) r->db << 16;
+  // Tall road: the 1-player race (not its pause screen) is redrawn with a taller road.
   uint16_t mode = w(0x0100);
+  if(tg_port_wide_margin || tg_port_interp || tg_port_tall_road)
+    tg_port_race_frame = (uint8_t) (1 | (tg_port_tall_road && !neg(mode) ? 64 : 0));  // PPU_TALL_ROAD
+  uint32_t db = (uint32_t) r->db << 16;
   bool changed = mode != w(0x00F2);
   if(changed) {
     // The screen mode changed: set the PPU up for it.

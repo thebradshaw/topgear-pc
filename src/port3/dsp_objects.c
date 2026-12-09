@@ -115,7 +115,7 @@ static void send_shape(TgRegs* r, uint32_t list) {
     }
   }
   dp_set(r, 0x84, y);
-  if(tg_port_wide_margin || tg_port_interp || tg_port_ghost) object_lines(y);
+  if(tg_port_wide_margin || tg_port_interp || tg_port_ghost || tg_port_tall_road) object_lines(y);
   else tg3_obj_ident = 0;
   r->x = x;
   r->y = y;

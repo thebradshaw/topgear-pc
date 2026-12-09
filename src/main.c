@@ -88,6 +88,7 @@ static struct {
   bool recordedFullView;
   bool tallRoad;  // full view with the road twice as tall, filling the screen (F9 again, --tall-road)
   bool recordedTallRoad;
+  bool tallRoad2;  // Top Gear 2 and 3000: the 1-player road drawn twice as tall (F9, --tall-road)
   bool rivalView;  // full view keeping the computer rival's view in the bottom quarter (F9, --rival-view)
   bool recordedRivalView;
   bool mapTop;  // full view: the map at the top left instead of above the gear
@@ -472,7 +473,7 @@ typedef struct {
 static const Setting kSettings[] = {
   {"fullscreen", &app.fullscreen}, {"integer_scale", &app.integerScale}, {"rumble", &app.rumble}, {"keep_music", &app.keepMusic},
   {"smooth", &app.smooth}, {"full_view", &app.fullView},
-  {"tall_road", &app.tallRoad}, {"rival_view", &app.rivalView}, {"map_top", &app.mapTop}, {"speed_bottom", &app.speedBottom}, {"wide", &app.wide}, {"side_by_side", &app.sideBySide},
+  {"tall_road", &app.tallRoad}, {"tall_road2", &app.tallRoad2}, {"rival_view", &app.rivalView}, {"map_top", &app.mapTop}, {"speed_bottom", &app.speedBottom}, {"wide", &app.wide}, {"side_by_side", &app.sideBySide},
   {"ghost", &app.ghost}, {"auto_save", &app.autoSave}, {"high_fps", &app.highFps}, {"tv_colour", &app.tvColour},
   {"vsync", &app.vsync}, {"wheel", &app.wheelOn}, {"infinite_fuel", &app.infiniteFuel},
 };
@@ -546,6 +547,9 @@ static void loadProgress(void) {
   SDL_free(text);
 }
 
+// The tall road setting of the game being played (Top Gear's is part of its full view).
+static bool* tallSetting(void) { return app.gameId == TG_GAME_TOPGEAR ? &app.tallRoad : &app.tallRoad2; }
+
 static void updateTitle(void) {
   saveSettings();
   char title[192];
@@ -554,6 +558,7 @@ static void updateTitle(void) {
            app.smooth && app.smoothOk ? ", smooth motion" : "",
            app.fullView && !app.plain ? (app.rivalView ? ", full-screen view with rival" : app.tallRoad ? ", full-screen view (tall road)" : ", full-screen view") : "", app.rumble ? ", rumble" : "");
   if(app.wide && app.wideOk) SDL_strlcat(title, ", widescreen", sizeof(title));
+  if(app.tallRoad2 && app.plain && app.wideOk) SDL_strlcat(title, ", tall road", sizeof(title));
   if(app.sideBySide && app.extrasOk) SDL_strlcat(title, ", side by side", sizeof(title));
   if(app.ghost && app.ghostOk) SDL_strlcat(title, ", ghost car", sizeof(title));
   if(app.infiniteFuel && app.wideOk) SDL_strlcat(title, ", infinite fuel", sizeof(title));
@@ -807,7 +812,7 @@ static void runFrame(int samples) {
     app.replay.resetPending = false;
     if(app.replay.smooth != app.smooth) { app.smooth = app.replay.smooth; updateTitle(); }
     if(app.replay.fullview != app.fullView) { app.fullView = app.replay.fullview; updateTitle(); }
-    if(app.replay.tallRoad != app.tallRoad) { app.tallRoad = app.replay.tallRoad; updateTitle(); }
+    if(app.replay.tallRoad != *tallSetting()) { *tallSetting() = app.replay.tallRoad; updateTitle(); }
     if(app.replay.rivalView != app.rivalView) { app.rivalView = app.replay.rivalView; updateTitle(); }
     if((app.replay.wide > 0) != app.wide) { app.wide = app.replay.wide > 0; updateTitle(); }
     if(app.replay.sideBySide != app.sideBySide) { app.sideBySide = app.replay.sideBySide; updateTitle(); }
@@ -829,6 +834,7 @@ static void runFrame(int samples) {
     if(app.highFps != tg_port_interp) tg_game_set_interp(app.game, app.highFps);
   } else if(app.wideOk) {
     if(margin != tg_port_wide_margin) tg_game_set_wide(app.game, margin);
+    tg_game_set_tall_road(app.game, app.tallRoad2);
     if(app.ghost != tg_port_ghost) tg_game_set_ghost(app.game, app.ghost);
   }
   if(app.gameId == TG_GAME_TOPGEAR2 && app.wideOk) {
@@ -846,9 +852,9 @@ static void runFrame(int samples) {
       fprintf(app.record, "%u fullview %s\n", app.frame, app.fullView ? "on" : "off");
       app.recordedFullView = app.fullView;
     }
-    if(app.tallRoad != app.recordedTallRoad) {
-      fprintf(app.record, "%u tallroad %s\n", app.frame, app.tallRoad ? "on" : "off");
-      app.recordedTallRoad = app.tallRoad;
+    if(*tallSetting() != app.recordedTallRoad) {
+      fprintf(app.record, "%u tallroad %s\n", app.frame, *tallSetting() ? "on" : "off");
+      app.recordedTallRoad = *tallSetting();
     }
     if(app.rivalView != app.recordedRivalView) {
       fprintf(app.record, "%u rivalview %s\n", app.frame, app.rivalView ? "on" : "off");
@@ -993,8 +999,14 @@ static void setWide(bool on) {
 }
 
 // Off, then full view with the original's low horizon, then with a tall road, then with
-// the rival's view kept in the bottom quarter.
+// the rival's view kept in the bottom quarter. Top Gear 2 and 3000 already fill the
+// screen: there it turns the tall road on and off.
 static void stepFullView(void) {
+  if(app.gameId != TG_GAME_TOPGEAR) {
+    if(app.wideOk) app.tallRoad2 = !app.tallRoad2;
+    updateTitle();
+    return;
+  }
   if(!app.fullView) app.fullView = true;
   else if(app.rivalView) app.fullView = app.tallRoad = app.rivalView = false;
   else if(!app.tallRoad) app.tallRoad = true;
@@ -1076,7 +1088,9 @@ static void menuItemText(int i, char* out, size_t size) {
     case MI_INTEGER: snprintf(out, size, "Integer scaling    %s", onOff(app.integerScale)); break;
     case MI_FULLSCREEN: snprintf(out, size, "Fullscreen         %s", onOff(app.fullscreen)); break;
     case MI_WIDE: snprintf(out, size, "Widescreen         %s", onOff(app.wide)); break;
-    case MI_FULLVIEW: snprintf(out, size, "Full-screen view   %s", !app.fullView ? "off" : app.rivalView ? "on, with rival" : app.tallRoad ? "on, tall road" : "on"); break;
+    case MI_FULLVIEW:
+      if(app.gameId != TG_GAME_TOPGEAR) { snprintf(out, size, "Tall road          %s", app.wideOk ? onOff(app.tallRoad2) : "not with --original"); break; }
+      snprintf(out, size, "Full-screen view   %s", !app.fullView ? "off" : app.rivalView ? "on, with rival" : app.tallRoad ? "on, tall road" : "on"); break;
     case MI_MAPPOS: snprintf(out, size, "  Map              %s", app.mapTop ? "top" : "bottom"); break;
     case MI_SPEEDPOS: snprintf(out, size, "  Speed and time   %s", app.speedBottom ? "bottom" : "top"); break;
     case MI_SIDE: snprintf(out, size, "2P side by side    %s", onOff(app.sideBySide)); break;
@@ -1453,7 +1467,7 @@ int main(int argc, char** argv) {
     else if(strcmp(argv[i], "--keep-music") == 0) app.keepMusic = true;
     else if(strcmp(argv[i], "--smooth-scaling") == 0) {}  // removed; still accepted
     else if(strcmp(argv[i], "--full-view") == 0) app.fullView = true;
-    else if(strcmp(argv[i], "--tall-road") == 0) app.tallRoad = true;
+    else if(strcmp(argv[i], "--tall-road") == 0) app.tallRoad = app.tallRoad2 = true;
     else if(strcmp(argv[i], "--rival-view") == 0) app.rivalView = true;
     else if(strcmp(argv[i], "--map-top") == 0) app.mapTop = true;
     else if(strcmp(argv[i], "--speed-bottom") == 0) app.speedBottom = true;
