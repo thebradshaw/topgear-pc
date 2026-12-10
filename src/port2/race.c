@@ -303,6 +303,11 @@ void Tg2GameLoop(TgRegs* r) {
   tg_bus_write8(0x210E, two ? 0x00 : 0x03);
   race_hdma();
   wait_nmis(0);
+  // The original turns HDMA on in vblank, right after this NMI. The C setup gets here
+  // earlier, and the NMI it catches runs on past the end of vblank (to about line 71);
+  // HDMA switched on mid-picture writes junk into the palette (on night tracks: a teal
+  // ground with cyan, magenta and white bands). Wait for an NMI that ends inside vblank.
+  for(int i = 0; i < 4 && !tg_ppu_in_vblank(); i++) wait_nmis(0);
   tg_bus_write8(0x420C, 0x7F);
   // The race's NMI and IRQ handlers.
   ws(0x0011, two ? 0xB345 : 0xAC79);
