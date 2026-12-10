@@ -303,6 +303,16 @@ void Tg2GameLoop(TgRegs* r) {
   tg_bus_write8(0x210E, two ? 0x00 : 0x03);
   race_hdma();
   wait_nmis(0);
+  // The original turns the race's HDMA on in vblank, right after the NMI. Its long load
+  // gives the sound chip time to settle; the C load doesn't, so the NMI here can sit in
+  // the sound handshake until mid-picture. HDMA turned on there starts its channels
+  // without their tables set up: channel 1 (CGRAM, indirect) then writes junk colours
+  // ($647F and others) that last the whole race, like magenta edges on the skyline.
+  // Wait for the next vblank in that case.
+  while(!(tg_bus_read8(0x4212) & 0x80)) {
+    ws(0x001C, 0xFFFF);
+    while(w(0x001C) != 0) tg_port_wait();
+  }
   tg_bus_write8(0x420C, 0x7F);
   // The race's NMI and IRQ handlers.
   ws(0x0011, two ? 0xB345 : 0xAC79);
