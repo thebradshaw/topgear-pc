@@ -1123,6 +1123,18 @@ static void composeTall(Ppu* ppu, PpuFullView* f, int m) {
         if(cover != PPU_NO_GROUND) low[i] = cover;
       }
       memcpy(ground, low, sizeof(ground));
+      // A floating object (a pickup bobbing over the road) stands where its shadow, the
+      // next object in the list, does: its own lowest line is in the air.
+      for(int i = 0; i < 128; i++) {
+        if(ground[i] == PPU_NO_GROUND || !(s->objFlag[i] & PPU_OBJ_LIFTED)) continue;
+        for(int j = 0; j < 128; j++) {
+          if(ground[j] != PPU_NO_GROUND && s->objGround[j] == s->objGround[i] - 1 && !(s->objFlag[j] & PPU_OBJ_LIFTED)) {
+            low[i] = ground[j];
+            break;
+          }
+        }
+      }
+      memcpy(ground, low, sizeof(ground));
     }
     for(int i = 0; i < 128; i++) {
       if(ground[i] == PPU_NO_GROUND) shift[i] = PPU_NO_GROUND;
@@ -1164,7 +1176,12 @@ static void composeTall(Ppu* ppu, PpuFullView* f, int m) {
     for(int i = 0; i < 128; i++) {
       int oy = ppu->oam[i * 2] >> 8;
       int sh;
-      if(shift[i] != PPU_NO_GROUND) {
+      if(shift[i] != PPU_NO_GROUND && (ppu->objFlag[i] & PPU_OBJ_FLAT)) {
+        // Lying flat on the road: stretched with it, each line showing the object's
+        // line as the road's source row has it.
+        sh = y - use;
+        if(oy >= 224) oy -= 256;
+      } else if(shift[i] != PPU_NO_GROUND) {
         sh = shift[i];
         if(oy >= 224) oy -= 256;  // partly above the top
       } else if(oy < 224) {

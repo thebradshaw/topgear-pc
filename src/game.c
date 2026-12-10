@@ -197,6 +197,8 @@ bool tg_game_interp(TgGame* game, float t) { return ppu_interpCompose(game->snes
 // Top Gear: the full view's road. Top Gear 2 and 3000 (their 1-player view is already the
 // whole screen): the road between the car and the horizon is drawn twice as tall, as if from
 // a higher camera; the sky and scenery move up with the horizon, the HUD and car stay.
+static void updateFlags(TgGame* game);
+
 void tg_game_set_tall_road(TgGame* game, bool on) {
   Ppu* ppu = game->snes->ppu;
   if(!game->tg2 && !game->tg3) {
@@ -209,6 +211,7 @@ void tg_game_set_tall_road(TgGame* game, bool on) {
   ppu->tallRow = (int16_t) (game->tg3 ? 171 : 164);
   ppu->tallAnchor = (int16_t) (game->tg3 ? 211 : 215);
   updateRedraw(game);
+  updateFlags(game);
 }
 void tg_game_set_rival_view(TgGame* game, bool on) { game->snes->ppu->rivalView = on; }
 void tg_game_set_hud_layout(TgGame* game, bool mapTop, bool speedBottom) {
@@ -229,7 +232,7 @@ void tg_game_unlock(TgGame* game, const uint8_t open[3]) {
 }
 
 static void updateFlags(TgGame* game) {
-  game->snes->ppu->objFlags = tg_port_ghost || tg_port_wide_margin > 0 ? tg_port_obj_flags : NULL;
+  game->snes->ppu->objFlags = tg_port_ghost || tg_port_wide_margin > 0 || tg_port_tall_road ? tg_port_obj_flags : NULL;
 }
 
 void tg_game_set_ghost(TgGame* game, bool on) {
