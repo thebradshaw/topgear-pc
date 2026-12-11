@@ -8,6 +8,7 @@
 
 void Tg3SendObject(TgRegs* r);
 void Tg3SendObjectFlat(TgRegs* r);
+extern bool tg3_obj_lifted;
 
 static uint16_t z(const TgRegs* r, uint8_t o) { return ram16((uint16_t) (r->d + o)); }
 static void zs(const TgRegs* r, uint8_t o, uint16_t v) { ram16_set((uint16_t) (r->d + o), v); }
@@ -40,7 +41,11 @@ void Tg3SceneryBobbing(TgRegs* r) {
   uint16_t t = (uint16_t) (((uint16_t) (tg_bus_read8((uint32_t) r->db << 16 | 0x0024) | tg_bus_read8((uint32_t) r->db << 16 | 0x0025) << 8) - l7e(0x7E8CB6 + rec)) & 0x3E);
   zs(r, 0x22, (uint16_t) (tg_read16(0x84A200 + t) + 0xFFC0));
   bool flat = (l7e(0x7E8CB5 + t) & 0x10) != 0;  // indexed by the wave step, as the original
-  if(put(r, false)) return;
+  // Tall road: the floating object stands where its shadow does (the next object sent).
+  tg3_obj_lifted = true;
+  bool full = put(r, false);
+  tg3_obj_lifted = false;
+  if(full) return;
   zs(r, 0x22, 0);
   zs(r, 0x24, 0xBC30);
   put(r, flat);

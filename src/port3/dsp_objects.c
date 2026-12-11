@@ -32,6 +32,8 @@ static void buf_set(uint8_t db, uint16_t y, uint16_t v) { tg_bus_write16((uint32
 int tg3_obj_order;
 uint16_t tg3_obj_ident;
 bool tg3_obj_ghost;  // the ghost car's pieces: drawn see-through (scenery_loop.c)
+static bool g_flat;  // the object lies flat on the road (Tg3SendObjectFlat): tall road stretches it with the road
+bool tg3_obj_lifted;  // the object floats above the next one sent, its shadow (scenery.c)
 static uint16_t g_first, g_anchor;
 static bool g_anchored;
 static void piece_line(uint16_t y, uint16_t pos) {
@@ -48,7 +50,7 @@ static void object_lines(uint16_t end) {
     tg_port_obj_idents[a] = ident;
     tg_port_obj_ax[a] = (int16_t) (g_anchor & 0xFF);
     tg_port_obj_ay[a] = (int16_t) (g_anchor >> 8);
-    tg_port_obj_flags[a] = tg3_obj_ghost ? 1 : 0;  // PPU_OBJ_GHOST
+    tg_port_obj_flags[a] = (uint8_t) ((tg3_obj_ghost ? 1 : 0) | (g_flat ? 8 : 0) | (tg3_obj_lifted ? 16 : 0));  // PPU_OBJ_GHOST, _FLAT, _LIFTED
   }
   tg3_obj_order--;
 }
@@ -163,5 +165,7 @@ void Tg3SendObject(TgRegs* r) {
 
 // $02:D988: the same object flat on the road (flag $1000), placed by the road's own height.
 void Tg3SendObjectFlat(TgRegs* r) {
+  g_flat = true;
   send_object(r, 0x7E386C, 0x7E38EC, 0x7E366C, 0x7E386C, dp(r, 0x26) | 0x1000);
+  g_flat = false;
 }

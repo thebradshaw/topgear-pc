@@ -215,6 +215,8 @@ struct Ppu {
 #define PPU_OBJ_GHOST 1
 #define PPU_OBJ_BLANK 4  // an entry the game parks past the right edge to fill a line's sprite limit
 #define PPU_OBJ_LEFT 2   // the entry's object is left of centre: x past 255 wraps to the left
+#define PPU_OBJ_FLAT 8   // the entry's object lies flat on the road (tall road stretches it with the road)
+#define PPU_OBJ_LIFTED 16  // the entry's object floats above the next object in the list, its shadow
 #define PPU_GHOST_ALPHA 0.45f
 
 enum { ppu_pixelOutputFormatXBGR = 0, ppu_pixelOutputFormatBGRX = 1 };
