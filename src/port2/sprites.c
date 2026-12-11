@@ -207,7 +207,12 @@ void Tg2DrawSprite(TgRegs* r) {
     zs(0x36, (uint16_t) (0x0100 + tg_port_wide_margin));
   }
   // The screen row the object stands on: $0E is its height above the view's bottom line ($2E).
-  g_ground = (int16_t) (z(0x2E) + 1 - z(0x0E));
+  // Behind a hill ($3A: how high the road nearer than it reaches, above which it shows; the
+  // part below is covered), the object is seen over the crest: tall road moves it with
+  // the crest's line, not the hidden one it stands on.
+  int16_t seen = (int16_t) z(0x0E);
+  if(tg_port_tall_road && !split && (int16_t) z(0x3A) > seen) seen = (int16_t) z(0x3A);
+  g_ground = (int16_t) (z(0x2E) + 1 - seen);
   g_flags = (uint8_t) (((int16_t) z(0x0C) < 128 ? PPU_OBJ_LEFT_FLAG : 0) | (tg2_sprite_ghost ? PPU_OBJ_GHOST_FLAG : 0));
   g_mark_on = g_road || ((tg_port_ghost || tg_port_interp || tg_port_tall_road) && tg2_sprite_road);
   g_ident = tg_port_interp ? tg2_sprite_ident : 0;

@@ -191,6 +191,7 @@ uint8_t tg_pull8(void) {
 
 void tg_cpu_cli(void) { g_snes->cpu->i = false; }
 bool tg_cpu_nmi_pending(void) { return g_snes->cpu->nmiWanted; }
+bool tg_ppu_in_vblank(void) { return g_snes->inVblank; }
 void tg_cpu_sei(void) { g_snes->cpu->i = true; }
 
 static uint32_t g_leave;
