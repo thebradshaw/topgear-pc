@@ -49,6 +49,8 @@ void tg_cpu_cli(void);
 // is still up raises one at once, as the hardware does, but the CPU only takes it at the
 // next wait, where the original would already have run it.
 bool tg_cpu_nmi_pending(void);
+// True while the screen is in vertical blank (the picture isn't being drawn).
+bool tg_ppu_in_vblank(void);
 // SEI: keeps them out.
 void tg_cpu_sei(void);
 // For a TG_CALL_NONE routine that does end: the original code it jumps to when it
