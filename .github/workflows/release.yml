@@ -31,7 +31,9 @@ jobs:
         run: |
           mkdir -p dist/topgear-pc/licenses
           cp build/topgear.exe build/topgear-launcher.exe README.md dist/topgear-pc/
+          cp LICENSE dist/topgear-pc/LICENSE.txt
           cp third_party/lakesnes/LICENSE.txt dist/topgear-pc/licenses/LakeSnes-LICENSE.txt
+          cp build/_deps/sdl3-src/LICENSE.txt dist/topgear-pc/licenses/SDL3-LICENSE.txt
           cd dist && zip -qr "../topgear-pc-windows-x64.zip" topgear-pc
       - uses: actions/upload-artifact@v4
         with:
@@ -59,7 +61,9 @@ jobs:
         run: |
           mkdir -p dist/topgear-pc/licenses
           cp build/topgear build/topgear-launcher README.md dist/topgear-pc/
+          cp LICENSE dist/topgear-pc/LICENSE.txt
           cp third_party/lakesnes/LICENSE.txt dist/topgear-pc/licenses/LakeSnes-LICENSE.txt
+          cp build/_deps/sdl3-src/LICENSE.txt dist/topgear-pc/licenses/SDL3-LICENSE.txt
           tar -C dist -czf "topgear-pc-linux-x64.tar.gz" topgear-pc
       - uses: actions/upload-artifact@v4
         with:
