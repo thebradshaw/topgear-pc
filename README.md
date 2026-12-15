@@ -151,7 +151,7 @@ ctest --test-dir build -C Release --output-on-failure
 | `src/main.c` | SDL3 frontend: window, fullscreen, scaling, input, audio |
 | `src/wheel.c` | Racing wheel (experimental): steering, pedals and paddles into each game's buttons |
 | `src/rom.c` | Loads and verifies your ROM |
-| `third_party/lakesnes` | Reference emulator (MIT, see its LICENSE.txt) |
+| `third_party/lakesnes` | Reference emulator (MIT, see its LICENSE.txt; the rest of the code is GPL v3, see LICENSE) |
 | `src/coverage.c` | Execution and data coverage of the original ROM |
 | `tools/tg_headless.c` | Headless runner for tests and investigation |
 | `tools/covstat.py` | Summarises a coverage file |
@@ -160,3 +160,17 @@ ctest --test-dir build -C Release --output-on-failure
 | `tests/inputs/` | Input recordings replayed by the regression tests |
 | `disasm/` | Symbols and accumulated coverage (no ROM content) |
 | `tests/` | Tests |
+
+## License
+
+Top Gear PC's own code, tools, notes and test recordings are free software under the [GNU General Public License, version 3](LICENSE) (GPL-3.0-only). You may share and change them under its terms; anything you distribute that is built from them must also be under GPL v3, with its source available.
+
+Not covered by the GPL:
+
+- **The games themselves.** Top Gear, Top Gear 2 and Top Gear 3000, their ROMs, graphics, music, sound, text and names, and the DSP-4 chip firmware belong to their owners. None of them are in this repository or its downloads, and nothing here grants any rights to them. You need your own copies.
+- **Artwork taken from the games or their boxes**: the launcher logos (`assets/logo.bmp`, `assets/logo2.bmp`, `assets/logo3.bmp`), the launcher icon (`assets/launcher-icon.ico`) and the screenshots in `docs/screenshots/`. They are included only to identify the games, and stay the property of their owners.
+- **Bundled third-party code**, which keeps its own licence (all GPL v3 compatible):
+  - [LakeSnes](https://github.com/angelo-wf/LakeSnes) in `third_party/lakesnes`: MIT, see its `LICENSE.txt`.
+  - [SDL3](https://libsdl.org), downloaded at build time and linked into the programs: zlib licence.
+
+The release downloads carry the GPL in `LICENSE.txt` and the third-party licences in `licenses/`.
