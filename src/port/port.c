@@ -94,6 +94,14 @@ static TgResumePoint* g_resumeAt = &g_resumeDefault;
 const TgResumePoint* tg_port_resume_point(void) { return g_resumeAt; }
 void tg_port_use_resume_point(TgResumePoint* rp) { g_resumeAt = rp ? rp : &g_resumeDefault; }
 
+void tg_port_reset(void) {
+  g_resumeDefault = (TgResumePoint) { 0 };
+  g_resumeAt = &g_resumeDefault;
+  g_declined = false;
+  g_emulatedDepth = 0;
+  g_minSp = 0xffff;
+}
+
 void tg_port_wait(void) {
   Cpu* cpu = g_snes->cpu;
   *g_resumeAt = (TgResumePoint) { cpu->pc, cpu->sp, cpu->k, true };

@@ -138,6 +138,20 @@ void tg_lockstep_destroy(TgLockstep* ls) {
 }
 
 TgPortMode tg_lockstep_mode(const TgLockstep* ls) { return ls->mode; }
+
+void tg_lockstep_reset(TgLockstep* ls) {
+  if(ls == NULL) return;
+  for(int i = 0; i < 2; i++) {
+    struct FiberSlot* slot = &ls->fibers[i];
+    if(slot->fiber) tg_fiber_destroy(slot->fiber);
+    *slot = (struct FiberSlot) { 0 };
+  }
+  ls->curFiber = NULL;
+  ls->inC = false;
+  ls->poisoned = false;
+  ls->skipOnce = 0xffffffff;
+  tg_port_reset();
+}
 bool tg_lockstep_in_c(const TgLockstep* ls) { return ls->inC; }
 
 static bool isLoggedIo(uint32_t adr) {

@@ -1,5 +1,8 @@
 // Fibers: Windows fibers, or ucontext elsewhere.
 
+// glibc's checked longjmp (with _FORTIFY_SOURCE, which some compilers turn on by default)
+// refuses jumps to another stack, which is all a fiber switch is.
+#undef _FORTIFY_SOURCE
 #include <stddef.h>
 #include <stdlib.h>
 
@@ -55,14 +58,21 @@ bool tg_fiber_resume(TgFiber* f) {
 void tg_fiber_yield(void) { SwitchToFiber(g_current->caller); }
 
 #else
+// ucontext only sets up a fiber's stack and enters it the first time. Switching after
+// that uses sigsetjmp/siglongjmp without saving the signal mask: swapcontext saves and
+// restores it with a system call on every switch, and Top Gear 2's menus switch fibers
+// tens of thousands of times a frame.
+#include <setjmp.h>
 #include <ucontext.h>
 
 struct TgFiber {
-  ucontext_t ctx, caller;
+  sigjmp_buf inside;   // where the fiber yielded
+  sigjmp_buf outside;  // where tg_fiber_resume was called
+  ucontext_t start;
   void* stack;
   TgFiberFn* fn;
   void* arg;
-  bool done;
+  bool started, done;
 };
 
 static TgFiber* g_current;
@@ -71,6 +81,7 @@ static void entry(void) {
   TgFiber* f = g_current;
   f->fn(f->arg);
   f->done = true;
+  siglongjmp(f->outside, 1);  // never returns here
 }
 
 TgFiber* tg_fiber_create(TgFiberFn* fn, void* arg, size_t stack_size) {
@@ -78,11 +89,11 @@ TgFiber* tg_fiber_create(TgFiberFn* fn, void* arg, size_t stack_size) {
   f->fn = fn;
   f->arg = arg;
   f->stack = malloc(stack_size);
-  getcontext(&f->ctx);
-  f->ctx.uc_stack.ss_sp = f->stack;
-  f->ctx.uc_stack.ss_size = stack_size;
-  f->ctx.uc_link = &f->caller;
-  makecontext(&f->ctx, entry, 0);
+  getcontext(&f->start);
+  f->start.uc_stack.ss_sp = f->stack;
+  f->start.uc_stack.ss_size = stack_size;
+  f->start.uc_link = NULL;
+  makecontext(&f->start, entry, 0);
   return f;
 }
 
@@ -95,14 +106,19 @@ bool tg_fiber_resume(TgFiber* f) {
   if(f->done) return false;
   TgFiber* prev = g_current;
   g_current = f;
-  swapcontext(&f->caller, &f->ctx);
+  if(sigsetjmp(f->outside, 0) == 0) {
+    if(f->started) siglongjmp(f->inside, 1);
+    f->started = true;
+    setcontext(&f->start);
+  }
+  // Back from the fiber: it yielded or finished.
   g_current = prev;
   return !f->done;
 }
 
 void tg_fiber_yield(void) {
   TgFiber* f = g_current;
-  swapcontext(&f->ctx, &f->caller);
+  if(sigsetjmp(f->inside, 0) == 0) siglongjmp(f->outside, 1);
 }
 #endif
 

@@ -1024,9 +1024,18 @@ enum {
   WI_NAME, WI_STEER, WI_GAS, WI_BRAKE, WI_FULL, WI_DEAD, WI_POINT, WI_SPRING, WI_UP, WI_DOWN, WI_NITRO, WI_BACK, WI_COUNT
 };
 
+// The pointer is no use to the game, so fullscreen hides it and keeps it inside the
+// window (it can't wander onto another monitor). In a window it stays visible and free.
+static void applyFullscreen(void) {
+  SDL_SetWindowFullscreen(app.window, app.fullscreen);
+  SDL_SetWindowMouseGrab(app.window, app.fullscreen);
+  if(app.fullscreen) SDL_HideCursor();
+  else SDL_ShowCursor();
+}
+
 static void setFullscreen(bool on) {
   app.fullscreen = on;
-  SDL_SetWindowFullscreen(app.window, on);
+  applyFullscreen();
   saveSettings();
 }
 
@@ -1594,7 +1603,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   SDL_SetWindowMinimumSize(app.window, SNES_W, SNES_H);
-  if(app.fullscreen) SDL_SetWindowFullscreen(app.window, true);
+  applyFullscreen();
   app.texture = SDL_CreateTexture(app.renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, TG_FB_WIDTH, TG_FB_HEIGHT);
   SDL_SetTextureScaleMode(app.texture, SDL_SCALEMODE_NEAREST);
   updateTitle();
@@ -1634,15 +1643,11 @@ int main(int argc, char** argv) {
           }
           if(down && !e.key.repeat) {
             if(e.key.key == SDLK_F11 || (e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT))) {
-              app.fullscreen = !app.fullscreen;
-              SDL_SetWindowFullscreen(app.window, app.fullscreen);
-              saveSettings();
+              setFullscreen(!app.fullscreen);
               break;
             }
             if(e.key.key == SDLK_ESCAPE && app.fullscreen) {
-              app.fullscreen = false;
-              SDL_SetWindowFullscreen(app.window, false);
-              saveSettings();
+              setFullscreen(false);
               break;
             }
             if(e.key.key == SDLK_F2) { app.aspect = (app.aspect + 1) % ASPECT_COUNT; updateTitle(); break; }

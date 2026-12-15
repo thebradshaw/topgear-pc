@@ -127,6 +127,9 @@ typedef struct TgResumePoint {
   bool idle;
 } TgResumePoint;
 const TgResumePoint* tg_port_resume_point(void);
+// Clears what the port keeps between calls (resume point, a pending decline, the depth of
+// emulated calls), for a machine that was just reset.
+void tg_port_reset(void);
 // Where tg_port_wait and calls from a fiber note their resume point (each fiber has its
 // own, so two can wait at once: the menus' two players' threads). NULL: the default.
 void tg_port_use_resume_point(TgResumePoint* rp);
