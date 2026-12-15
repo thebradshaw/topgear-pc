@@ -69,6 +69,7 @@ static void ppu_handleOPT(Ppu* ppu, int layer, int* lx, int* ly);
 static void ppu_calculateMode7Starts(Ppu* ppu, int y);
 static int ppu_getPixelForMode7(Ppu* ppu, int x, int layer, bool priority);
 static bool ppu_getWindowState(Ppu* ppu, int layer, int x);
+static bool ppu_getWindowStateAt(Ppu* ppu, int layer, int x);
 static void ppu_evaluateSprites(Ppu* ppu, int line);
 static uint16_t ppu_getVramRemap(Ppu* ppu);
 
@@ -417,13 +418,22 @@ static int ppu_getPixel(Ppu* ppu, int x, int y, bool sub, int* r, int* g, int* b
     int curLayer = layersPerMode[actMode][i];
     int curPriority = prioritysPerMode[actMode][i];
     bool layerActive = false;
+    // Top Gear port: a HUD pixel that widescreen or the full view moved is windowed where
+    // it came from (Top Gear 2's rain shows its map through a window on the subscreen).
+    int hudSrc = curLayer == ppu->hudLayer && ppu->hudLine ? ppu->hudLine[PPU_OBJX(x)] : -1;
+    int hudX = hudSrc & 0x1ff, edge = ppu->lineLeft < 0 ? ppu->winEdge : 0;
+    if(hudX < edge) hudX = edge;
+    if(hudX > 255 - edge) hudX = 255 - edge;
+    bool moved = hudSrc >= 0 && (hudSrc & 0x1ff) != x;
     if(!sub) {
       layerActive = ppu->layer[curLayer].mainScreenEnabled && (
-        !ppu->layer[curLayer].mainScreenWindowed || !ppu_getWindowState(ppu, curLayer, x)
+        !ppu->layer[curLayer].mainScreenWindowed ||
+        !(moved ? ppu_getWindowStateAt(ppu, curLayer, hudX) : ppu_getWindowState(ppu, curLayer, x))
       );
     } else {
       layerActive = ppu->layer[curLayer].subScreenEnabled && (
-        !ppu->layer[curLayer].subScreenWindowed || !ppu_getWindowState(ppu, curLayer, x)
+        !ppu->layer[curLayer].subScreenWindowed ||
+        !(moved ? ppu_getWindowStateAt(ppu, curLayer, hudX) : ppu_getWindowState(ppu, curLayer, x))
       );
     }
     if(layerActive) {
@@ -690,6 +700,11 @@ static bool ppu_getWindowState(Ppu* ppu, int layer, int x) {
   int edge = ppu->lineLeft < 0 ? ppu->winEdge : 0;
   if(x < edge) x = edge;
   if(x > 255 - edge) x = 255 - edge;
+  return ppu_getWindowStateAt(ppu, layer, x);
+}
+
+// The windows as the game set them, at column x (0-255) of the original screen.
+static bool ppu_getWindowStateAt(Ppu* ppu, int layer, int x) {
   if(!ppu->windowLayer[layer].window1enabled && !ppu->windowLayer[layer].window2enabled) {
     return false;
   }
