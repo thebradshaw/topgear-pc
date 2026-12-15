@@ -107,6 +107,8 @@ static struct {
   int16_t analog[3];  // this frame's angle for players 1 and 2 (-4096 .. 4096, 0: none)
   int16_t recordedAnalog[3];
   char ghostPath[2400];  // where the best races are kept; empty when there is nowhere
+  bool bestTimes;  // enhancement: the course preview shows your own best times (Tab menu, --best-times)
+  char bestTimesPath[2400];  // where they are kept (Top Gear only); empty when there is nowhere
   bool autoSave;  // enhancement: countries reached are remembered between sessions (Shift+F1, --auto-save)
   uint8_t saved[3];  // the countries open at each skill level, as saved
   char progressPath[2400];
@@ -506,7 +508,7 @@ static const Setting kSettings[] = {
   {"tall_road", &app.tallRoad}, {"tall_road2", &app.tallRoad2}, {"rival_view", &app.rivalView}, {"map_top", &app.mapTop}, {"speed_bottom", &app.speedBottom}, {"wide", &app.wide}, {"side_by_side", &app.sideBySide},
   {"ghost", &app.ghost}, {"auto_save", &app.autoSave}, {"high_fps", &app.highFps}, {"tv_colour", &app.tvColour},
   {"vsync", &app.vsync}, {"wheel", &app.wheelOn}, {"infinite_fuel", &app.infiniteFuel},
-  {"analog_steer", &app.analogSteer},
+  {"analog_steer", &app.analogSteer}, {"best_times", &app.bestTimes},
 };
 
 static void loadSettings(void) {
@@ -592,6 +594,7 @@ static void updateTitle(void) {
   if(app.tallRoad2 && app.plain && app.wideOk) SDL_strlcat(title, ", tall road", sizeof(title));
   if(app.sideBySide && app.extrasOk) SDL_strlcat(title, ", side by side", sizeof(title));
   if(app.ghost && app.ghostOk) SDL_strlcat(title, ", ghost car", sizeof(title));
+  if(app.bestTimes && app.wideOk && app.gameId == TG_GAME_TOPGEAR) SDL_strlcat(title, ", your best times", sizeof(title));
   if(app.infiniteFuel && app.wideOk) SDL_strlcat(title, ", infinite fuel", sizeof(title));
   if(app.keepMusic && app.keepMusicOk) SDL_strlcat(title, ", music kept whole", sizeof(title));
   if(app.autoSave && app.extrasOk) SDL_strlcat(title, ", auto-save", sizeof(title));
@@ -868,6 +871,7 @@ static void runFrame(int samples) {
     if(app.sideBySide != tg_port_side_by_side) tg_game_set_side_by_side(app.game, app.sideBySide);
     if(app.ghost != tg_port_ghost) tg_game_set_ghost(app.game, app.ghost);
     if(app.highFps != tg_port_interp) tg_game_set_interp(app.game, app.highFps);
+    tg_game_set_best_times(app.game, app.bestTimes && app.wideOk);
   } else if(app.wideOk) {
     if(margin != tg_port_wide_margin) tg_game_set_wide(app.game, margin);
     tg_game_set_tall_road(app.game, app.tallRoad2);
@@ -952,6 +956,8 @@ static void runFrame(int samples) {
   app.frame++;
   // A new best race is saved straight away (not while replaying someone's recording).
   if(app.ghostOk && tg_game_ghosts_changed(app.game) && !app.replaying && app.ghostPath[0]) tg_game_save_ghosts(app.game, app.ghostPath);
+  if(tg_game_best_times_changed(app.game) && app.wideOk && !app.replaying && app.bestTimesPath[0])
+    tg_game_save_best_times(app.game, app.bestTimesPath);
   if(app.autoSave && !app.replaying && app.gameId == TG_GAME_TOPGEAR) {
     uint8_t open[3];
     tg_game_progress(app.game, open);
@@ -1004,7 +1010,7 @@ static void runFrame(int samples) {
 
 typedef enum {
   MI_RESUME, MI_ASPECT, MI_FILTER, MI_INTEGER, MI_FULLSCREEN, MI_WIDE, MI_FULLVIEW, MI_MAPPOS, MI_SPEEDPOS, MI_SIDE,
-  MI_COLOUR, MI_VSYNC, MI_SMOOTH, MI_HIGHFPS, MI_GHOST, MI_FUEL, MI_AUTOSAVE, MI_RUMBLE, MI_MUSIC, MI_ANALOG, MI_WHEEL, MI_WHEELSET, MI_SWAP, MI_KEYS,
+  MI_COLOUR, MI_VSYNC, MI_SMOOTH, MI_HIGHFPS, MI_GHOST, MI_BEST, MI_FUEL, MI_AUTOSAVE, MI_RUMBLE, MI_MUSIC, MI_ANALOG, MI_WHEEL, MI_WHEELSET, MI_SWAP, MI_KEYS,
   MI_KEYS2, MI_PADS, MI_RESET, MI_QUIT, MI_COUNT
 } MenuItem;
 
@@ -1149,6 +1155,7 @@ static void menuItemText(int i, char* out, size_t size) {
     case MI_HIGHFPS: snprintf(out, size, "High frame rate    %s", app.highFpsOk ? onOff(app.highFps) : "Top Gear only"); break;
     case MI_VSYNC: snprintf(out, size, "VSync              %s", onOff(app.vsync)); break;
     case MI_GHOST: snprintf(out, size, "Ghost car          %s", onOff(app.ghost)); break;
+    case MI_BEST: snprintf(out, size, "Your best times    %s", app.gameId != TG_GAME_TOPGEAR ? "Top Gear only" : app.wideOk ? onOff(app.bestTimes) : "not with --original"); break;
     case MI_FUEL: snprintf(out, size, "Infinite fuel      %s", app.wideOk ? onOff(app.infiniteFuel) : "not with --original"); break;
     case MI_AUTOSAVE: snprintf(out, size, "Auto-save          %s", onOff(app.autoSave)); break;
     case MI_COLOUR: snprintf(out, size, "Colours            %s", app.tvColour ? "as on a TV" : "exact"); break;
@@ -1308,6 +1315,7 @@ static void menuActivate(int dir) {
     case MI_HIGHFPS: if(app.highFpsOk) setHighFps(!app.highFps); break;
     case MI_VSYNC: app.vsync = !app.vsync; saveSettings(); break;
     case MI_GHOST: if(!locked) { app.ghost = !app.ghost; updateTitle(); } break;
+    case MI_BEST: if(!locked && app.wideOk && app.gameId == TG_GAME_TOPGEAR) { app.bestTimes = !app.bestTimes; updateTitle(); } break;
     case MI_FUEL: if(!locked && app.wideOk) { app.infiniteFuel = !app.infiniteFuel; updateTitle(); } break;
     case MI_AUTOSAVE: app.autoSave = !app.autoSave; updateTitle(); break;
     case MI_RUMBLE: app.rumble = !app.rumble; updateTitle(); break;
@@ -1526,6 +1534,7 @@ int main(int argc, char** argv) {
     else if(strcmp(argv[i], "--wide") == 0) app.wide = true;
     else if(strcmp(argv[i], "--side-by-side") == 0) app.sideBySide = true;
     else if(strcmp(argv[i], "--ghost") == 0) app.ghost = true;
+    else if(strcmp(argv[i], "--best-times") == 0) app.bestTimes = true;
     else if(strcmp(argv[i], "--infinite-fuel") == 0) app.infiniteFuel = true;
     else if(strcmp(argv[i], "--analog-steer") == 0) app.analogSteer = true;
     else if(strcmp(argv[i], "--auto-save") == 0) app.autoSave = true;
@@ -1592,6 +1601,10 @@ int main(int argc, char** argv) {
   if(tg_data_path(app.ghostPath, sizeof(app.ghostPath),
                   app.gameId == TG_GAME_TOPGEAR2 ? "ghosts2.bin" : app.gameId == TG_GAME_TOPGEAR3000 ? "ghosts3.bin" : "ghosts.bin")) {
     if(app.ghostOk) tg_game_load_ghosts(app.game, app.ghostPath);
+  }
+  // Best times: Top Gear only (the sequels' preview screens have no record).
+  if(app.gameId == TG_GAME_TOPGEAR && tg_data_path(app.bestTimesPath, sizeof(app.bestTimesPath), "best-times.txt")) {
+    if(app.wideOk) tg_game_load_best_times(app.game, app.bestTimesPath);
   }
 
   loadControls();

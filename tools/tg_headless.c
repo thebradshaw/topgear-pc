@@ -4,7 +4,7 @@
 //               [--screenshot out.ppm] [--shots-every N --shots-dir DIR [--shots-from F]]
 //               [--expect-wram HEX] [--expect-frame HEX] [--coverage FILE] [--dump-wram FILE]
 //               [--trace-frame N [--trace-count K] --trace-out FILE] [--port off|verify|native]
-//               [--frame-hashes FILE] [--race-frames N] [--ghosts FILE] [--interp-steps K]
+//               [--frame-hashes FILE] [--race-frames N] [--ghosts FILE] [--best-times FILE] [--interp-steps K]
 //
 // Prints the SHA-256 of work RAM and of the final frame so runs can be compared.
 // With --expect-*, exits non-zero when a hash differs (used by the regression tests).
@@ -20,6 +20,8 @@
 // --auto-save turns on Top Gear 2's auto-save and prints the password it keeps; --password2
 // gives it a kept password to start with.
 // --ghosts loads ghost-car races from FILE and saves them back if a better race is driven.
+// --best-times turns on the course preview's own best times, loaded from FILE and saved back
+// when a better race is driven.
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -90,6 +92,7 @@ int main(int argc, char** argv) {
   long watchWord = -1;  // print this WRAM word once a second
   const char* frameHashes = NULL;
   const char* ghostsPath = NULL;
+  const char* bestPath = NULL;
   int interpSteps = 0;
   const char* traceOut = NULL;
   long traceFrame = -1;
@@ -118,6 +121,7 @@ int main(int argc, char** argv) {
     else if(strcmp(argv[i], "--watch-word") == 0 && next) watchWord = strtol(argv[++i], NULL, 16);
     else if(strcmp(argv[i], "--frame-hashes") == 0 && next) frameHashes = argv[++i];
     else if(strcmp(argv[i], "--ghosts") == 0 && next) ghostsPath = argv[++i];
+    else if(strcmp(argv[i], "--best-times") == 0 && next) bestPath = argv[++i];
     else if(strcmp(argv[i], "--auto-save") == 0) tg2_autosave = true;
     else if(strcmp(argv[i], "--password2") == 0 && next) {  // the kept password, as 44 hex digits
       const char* hex = argv[++i];
@@ -137,7 +141,7 @@ int main(int argc, char** argv) {
     else if(strcmp(argv[i], "--port") == 0 && next && strcmp(next, "native") == 0) { portMode = TG_PORT_NATIVE; i++; }
     else if(strcmp(argv[i], "--native-from") == 0 && next) { nativeFrom = atol(next); i++; }
     else {
-      fprintf(stderr, "usage: %s --rom <file> [--frames N] [--input script] [--screenshot out.ppm] [--shots-every N --shots-dir DIR [--shots-from F]] [--expect-wram HEX] [--expect-frame HEX] [--coverage FILE] [--dump-wram FILE] [--watch-word HEX] [--trace-frame N [--trace-count K] --trace-out FILE] [--port off|verify|native] [--native-from F] [--frame-hashes FILE] [--race-frames N] [--ghosts FILE] [--interp-steps K]\n", argv[0]);
+      fprintf(stderr, "usage: %s --rom <file> [--frames N] [--input script] [--screenshot out.ppm] [--shots-every N --shots-dir DIR [--shots-from F]] [--expect-wram HEX] [--expect-frame HEX] [--coverage FILE] [--dump-wram FILE] [--watch-word HEX] [--trace-frame N [--trace-count K] --trace-out FILE] [--port off|verify|native] [--native-from F] [--frame-hashes FILE] [--race-frames N] [--ghosts FILE] [--best-times FILE] [--interp-steps K]\n", argv[0]);
       return 2;
     }
   }
@@ -175,6 +179,10 @@ int main(int argc, char** argv) {
     }
   }
   if(ghostsPath != NULL) tg_game_load_ghosts(game, ghostsPath);
+  if(bestPath != NULL) {
+    tg_game_load_best_times(game, bestPath);
+    tg_game_set_best_times(game, true);
+  }
   if(interpSteps > 0) tg_game_set_interp(game, true);
   if(game == NULL) {
     fprintf(stderr, "failed to start game\n");
@@ -341,6 +349,7 @@ int main(int argc, char** argv) {
   }
   free(pixels);
   if(ghostsPath != NULL && tg_game_ghosts_changed(game)) tg_game_save_ghosts(game, ghostsPath);
+  if(bestPath != NULL && tg_game_best_times_changed(game)) tg_game_save_best_times(game, bestPath);
   if(tg2_password_changed) {  // --auto-save: the Top Gear 2 password it kept
     printf("auto-save password:");
     for(int i = 0; i < TG2_PASSWORD_LETTERS; i++) printf(" %02x", tg2_saved_password[i]);

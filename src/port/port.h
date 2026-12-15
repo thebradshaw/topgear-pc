@@ -261,6 +261,14 @@ extern uint16_t tg_port_ghost_key, tg_port_ghost_word;
 extern uint8_t tg_port_obj_flags[0x2000];
 void tg_port_ghost_update(void);
 void tg2_ghost_update(void);  // port2/ghost.c
+// Best times (best_times.c), an enhancement: Top Gear's course preview shows the players'
+// own best race time on each course (frames; 0 for none) in place of the game's lap record.
+#define TG_BEST_COURSES 32
+extern bool tg_port_best_times;
+extern uint16_t tg_port_best[TG_BEST_COURSES];
+extern bool tg_port_best_changed;  // set when a new best time is noted
+void tg_port_best_note(uint16_t course, uint16_t time);
+uint16_t tg_port_best_time(uint16_t course);  // the best of the noted times and the ghost race's
 // Top Gear 2 auto-save (an enhancement, off by default): each country's password is kept
 // (menu_flow.c), and the password screen starts with the last one filled in.
 #define TG2_PASSWORD_LETTERS 22
