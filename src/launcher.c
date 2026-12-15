@@ -63,7 +63,7 @@ typedef struct {
 enum {
   O_FULLSCREEN, O_VSYNC, O_ASPECT, O_FILTER, O_INTEGER, O_COLOUR,
   O_WIDE, O_SIDE, O_TALL, O_FULLVIEW, O_MAP, O_SPEED,
-  O_SMOOTH, O_HIGHFPS, O_GHOST, O_AUTOSAVE, O_RUMBLE, O_MUSIC, O_WHEEL, O_ANALOG, O_FUEL, O_COUNT
+  O_SMOOTH, O_HIGHFPS, O_CAMERA, O_GHOST, O_AUTOSAVE, O_RUMBLE, O_MUSIC, O_WHEEL, O_ANALOG, O_FUEL, O_COUNT
 };
 
 static const Option kOptions[O_COUNT] = {
@@ -95,6 +95,8 @@ static const Option kOptions[O_COUNT] = {
    "The race moves every frame instead of every third (in Top Gear 3000, every second frame), so the road and cars glide instead of stepping.", "F6"},
   {NULL, "High frame rate", "high_fps", OPT_BOOL, {"Off", "On"}, 2,
    "On a 120 Hz or faster display, extra pictures are drawn between frames. Turns on smooth motion too.", "Shift+F6"},
+  {NULL, "Camera smoothing", "camera_smoothing", OPT_BOOL, {"Off", "On"}, 2,
+   "Hills move the horizon gently, by half as much, instead of in sudden jumps. Top Gear: in the full-screen view. Top Gear 2 and 3000: in 1-player races.", "Tab menu"},
   {"Extras", "Ghost car", "ghost", OPT_BOOL, {"Off", "On"}, 2,
    "Race against a see-through replay of your best race on each course.", "F1"},
   {NULL, "Auto-save", "auto_save", OPT_BOOL, {"Off", "On"}, 2,
@@ -175,7 +177,7 @@ static bool gameReady(int g) {
 // and keeping the music whole is Top Gear 2's.
 static bool optionShown(int i) {
   if(i == O_MUSIC) return L.game == TG_GAME_TOPGEAR2;
-  if(i == O_WHEEL || i == O_ANALOG) return true;  // all three games
+  if(i == O_WHEEL || i == O_ANALOG || i == O_CAMERA) return true;  // all three games
   if(i == O_TALL) return L.game != TG_GAME_TOPGEAR;
   if(L.game == TG_GAME_TOPGEAR2) return i != O_FULLVIEW && i != O_MAP && i != O_SPEED && i != O_HIGHFPS;
   if(L.game == TG_GAME_TOPGEAR3000) return i <= O_COLOUR || i == O_WIDE || i == O_TALL || i == O_SMOOTH || i == O_GHOST || i == O_RUMBLE || i == O_FUEL;

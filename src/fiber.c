@@ -1,5 +1,11 @@
 // Fibers: Windows fibers, or ucontext elsewhere.
 
+// _longjmp between fiber stacks is the point here: glibc's fortified longjmp (on by default
+// in some distributions' compilers) takes that for stack smashing and aborts.
+#if !defined(_WIN32) && defined(_FORTIFY_SOURCE)
+#undef _FORTIFY_SOURCE
+#endif
+
 #include <stddef.h>
 #include <stdlib.h>
 

@@ -67,6 +67,7 @@ void tg_game_set_tall_road(TgGame* game, bool on);
 // Full view: the computer rival's view stays in the bottom quarter of the screen, the
 // player's over the rest.
 void tg_game_set_rival_view(TgGame* game, bool on);
+void tg_game_set_camera_smoothing(TgGame* game, bool on);
 // Full view: the map at the top left (else just above the gear), and the speedometer and
 // timer at the bottom right under the position and fuel gauge (else at the top right).
 void tg_game_set_hud_layout(TgGame* game, bool mapTop, bool speedBottom);

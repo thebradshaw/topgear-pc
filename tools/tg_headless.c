@@ -210,6 +210,7 @@ int main(int argc, char** argv) {
     if(script.fullview != tg_port_full_view) tg_game_set_full_view(game, script.fullview);
     tg_game_set_tall_road(game, script.tallRoad);
     tg_game_set_rival_view(game, script.rivalView);
+    tg_game_set_camera_smoothing(game, script.camSmooth);
     tg_game_set_hud_layout(game, script.mapTop, script.speedBottom);
     if(script.wide != tg_port_wide_margin) tg_game_set_wide(game, script.wide);
     if(script.sideBySide != tg_port_side_by_side) tg_game_set_side_by_side(game, script.sideBySide);

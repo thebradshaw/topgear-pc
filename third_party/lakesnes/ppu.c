@@ -87,6 +87,8 @@ Ppu* ppu_init(Snes* snes) {
   ppu->fullArmed = 0;
   ppu->roadScale = 0;
   ppu->tallRow = 0;
+  ppu->tallScale = 0;
+  ppu->camSmooth = false;
   ppu->tallAnchor = 0;
   ppu->objGroundOrder = false;
   ppu->rivalView = false;

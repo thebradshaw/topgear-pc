@@ -178,6 +178,8 @@ struct Ppu {
   // starts on level ground; that much road is drawn twice as tall, up from the bottom.
   int16_t tallRow;
   int16_t tallAnchor;         // ... and the line the player's car stands on, which stays put
+  float tallScale;            // ... how much taller that road is drawn (0: 2; 1 for camera smoothing alone)
+  bool camSmooth;             // full view / tall road: hills move the horizon gently (camera smoothing)
   bool objGroundOrder;        // objGround is the object's place in the game's list (Top Gear 3000), not its line
   int wideMargin;             // widescreen: extra pixels on each side (0: off)
   uint32_t* wideBuffer;       // the wide picture, XRGB, (256 + 2 * wideMargin) x 224
