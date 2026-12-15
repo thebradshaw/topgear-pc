@@ -84,10 +84,11 @@ The first gamepad is player 1 and the second is player 2 (the options menu can s
 | Tab menu | Racing wheel (experimental, all three games): a Logitech G29 through DirectInput, or a similar wheel, drives player 1. See below (off by default; also `--wheel`) |
 | Tab menu | Infinite fuel (cheat, all three games): your car never uses fuel, so you never have to stop in the pits. The tank stays as full as it started, and computer cars use fuel as usual. Not available with `--original` (off by default; also `--infinite-fuel`) |
 | F1 | Ghost car: in 1-player races, your best finished race on each course is replayed as a see-through car you can race against. Best races are saved as `ghosts.bin`, `ghosts2.bin` and `ghosts3.bin` (one for each game) next to `topgear.exe` as soon as you set one (off by default; also `--ghost`) |
+| Tab menu | Your best times (Top Gear): the LAP RECORD on the course preview shows your own best finishing time on that course instead of the game's fixed record, or NONE if you haven't finished a race there yet. Times from every race you finish (either player in 2-player races) count, with the option on or off, and so does your best ghost race. Kept in `best-times.txt` next to `topgear.exe`. Not available with `--original` (off by default; also `--best-times`) |
 
 Your choices for these keys are remembered between sessions in `settings.txt` next to `topgear.exe`.
 
-**Portable:** everything the launcher and game write (`settings.txt`, `launcher.txt`, `progress.txt`, `password2.txt`, ghosts, `controls.txt`, `wheel.txt`, `recordings/`) stays in the game folder, so the folder can be copied to another PC or a USB stick as is. ROMs inside the folder are remembered by relative path. Files an older version left in `%APPDATA%\topgear-pc\Top Gear` are moved over the first time. Only if the game folder can't be written to (for example under Program Files) does it fall back to that AppData folder.
+**Portable:** everything the launcher and game write (`settings.txt`, `launcher.txt`, `progress.txt`, `password2.txt`, ghosts, `best-times.txt`, `controls.txt`, `wheel.txt`, `recordings/`) stays in the game folder, so the folder can be copied to another PC or a USB stick as is. ROMs inside the folder are remembered by relative path. Files an older version left in `%APPDATA%\topgear-pc\Top Gear` are moved over the first time. Only if the game folder can't be written to (for example under Program Files) does it fall back to that AppData folder.
 
 ### Racing wheel (experimental)
 

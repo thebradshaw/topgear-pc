@@ -94,6 +94,13 @@ void tg_game_set_ghost(TgGame* game, bool on);
 bool tg_game_ghosts_changed(TgGame* game);
 bool tg_game_save_ghosts(TgGame* game, const char* path);
 bool tg_game_load_ghosts(TgGame* game, const char* path);
+// Best times (an enhancement, off by default, Top Gear only): the course preview's lap
+// record shows the players' own best race on the course. Times are noted with it on or off;
+// they can be saved and loaded, and changed reports (once) that a new best was noted.
+void tg_game_set_best_times(TgGame* game, bool on);
+bool tg_game_best_times_changed(TgGame* game);
+bool tg_game_save_best_times(TgGame* game, const char* path);
+bool tg_game_load_best_times(TgGame* game, const char* path);
 int tg_game_wide_margin(const TgGame* game);
 void tg_game_dump_lines(TgGame* game, FILE* out);  // debugging: last race frame, line by line
 const uint32_t* tg_game_wide_pixels(TgGame* game);

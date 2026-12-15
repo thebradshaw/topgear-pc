@@ -63,7 +63,7 @@ typedef struct {
 enum {
   O_FULLSCREEN, O_VSYNC, O_ASPECT, O_FILTER, O_INTEGER, O_COLOUR,
   O_WIDE, O_SIDE, O_TALL, O_FULLVIEW, O_MAP, O_SPEED,
-  O_SMOOTH, O_HIGHFPS, O_GHOST, O_AUTOSAVE, O_RUMBLE, O_MUSIC, O_WHEEL, O_ANALOG, O_FUEL, O_COUNT
+  O_SMOOTH, O_HIGHFPS, O_GHOST, O_BEST, O_AUTOSAVE, O_RUMBLE, O_MUSIC, O_WHEEL, O_ANALOG, O_FUEL, O_COUNT
 };
 
 static const Option kOptions[O_COUNT] = {
@@ -97,6 +97,8 @@ static const Option kOptions[O_COUNT] = {
    "On a 120 Hz or faster display, extra pictures are drawn between frames. Turns on smooth motion too.", "Shift+F6"},
   {"Extras", "Ghost car", "ghost", OPT_BOOL, {"Off", "On"}, 2,
    "Race against a see-through replay of your best race on each course.", "F1"},
+  {NULL, "Your best times", "best_times", OPT_BOOL, {"Off", "On"}, 2,
+   "The course preview's lap record shows your own best race time on that course, or NONE if you haven't raced it yet.", "Tab menu"},
   {NULL, "Auto-save", "auto_save", OPT_BOOL, {"Off", "On"}, 2,
    "Remember how far you got, so you don't need passwords.", "Shift+F1"},
   {NULL, "Rumble", "rumble", OPT_BOOL, {"Off", "On"}, 2,
@@ -177,6 +179,7 @@ static bool optionShown(int i) {
   if(i == O_MUSIC) return L.game == TG_GAME_TOPGEAR2;
   if(i == O_WHEEL || i == O_ANALOG) return true;  // all three games
   if(i == O_TALL) return L.game != TG_GAME_TOPGEAR;
+  if(i == O_BEST) return L.game == TG_GAME_TOPGEAR;  // the sequels show no record before a race
   if(L.game == TG_GAME_TOPGEAR2) return i != O_FULLVIEW && i != O_MAP && i != O_SPEED && i != O_HIGHFPS;
   if(L.game == TG_GAME_TOPGEAR3000) return i <= O_COLOUR || i == O_WIDE || i == O_TALL || i == O_SMOOTH || i == O_GHOST || i == O_RUMBLE || i == O_FUEL;
   return true;
