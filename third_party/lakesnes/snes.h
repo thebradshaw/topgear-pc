@@ -112,6 +112,8 @@ void snes_setMusicKeep(Snes* snes, bool on);
 void snes_setSamples(Snes* snes, int16_t* sampleData, int samplesPerFrame);
 // Firmware for a LoROM DSP chip (8192 bytes); false if not valid. Call after snes_loadRom.
 bool snes_setDspFirmware(Snes* snes, const uint8_t* data, int size);
+// Fits the DSP-4 done in C (no firmware needed); snes_setDspFirmware replaces it.
+void snes_useDsp4(Snes* snes);
 // Runs the DSP chip until it is ready for the next transfer (for code translated to C).
 void snes_dspSync(Snes* snes, bool forRead);
 int snes_saveBattery(Snes* snes, uint8_t* data);

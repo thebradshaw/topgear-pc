@@ -41,6 +41,9 @@ TgGame* tg_game_create(const TgRom* rom) {
     tg_game_destroy(game);
     return NULL;
   }
+  // Top Gear 3000's DSP-4 chip, done in C: no firmware needed (tg_game_set_dsp_firmware
+  // swaps in the chip run from a dump).
+  if(tg3) snes_useDsp4(game->snes);
   return game;
 }
 

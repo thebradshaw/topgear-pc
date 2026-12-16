@@ -1,7 +1,7 @@
 // Launcher: choose a game, import its files, set the optional enhancements, then start it.
 //
 // Each game (Top Gear, Top Gear 2, Top Gear 3000) has its own page: the files it needs
-// (your own cartridge dumps, plus the DSP-4 chip's firmware for Top Gear 3000), whether
+// (your own cartridge dumps, plus the DSP-4 chip's firmware for Top Gear 3000 if you have it), whether
 // they are ready, and the options that game supports. Any file chosen or dropped on the
 // window is recognised and goes to the page of the game it belongs to.
 //
@@ -165,7 +165,7 @@ static void note(bool good, const char* s) {
 }
 
 static bool gameReady(int g) {
-  return L.romOk[g] && (g != TG_GAME_TOPGEAR3000 || L.dspOk);
+  return L.romOk[g];
 }
 
 // Which options each game supports: all of them in Top Gear. Top Gear 2 has no full-screen
@@ -309,7 +309,6 @@ static FileKind identify(const char* path, int* game) {
 // The next thing to do on the shown page: a missing file, else Play.
 static int nextStep(void) {
   if(!L.romOk[L.game]) return F_ROM;
-  if(L.game == TG_GAME_TOPGEAR3000 && !L.dspOk) return F_DSP;
   return F_PLAY;
 }
 
@@ -321,8 +320,7 @@ static void importFile(const char* path) {
   if(kind == FILE_ROM) {
     snprintf(L.romPath[g], sizeof(L.romPath[g]), "%s", path);
     L.romOk[g] = true;
-    if(g == TG_GAME_TOPGEAR3000 && !L.dspOk) snprintf(msg, sizeof(msg), T("%s ROM added. It needs the DSP-4 firmware too."), tg_games[g].name);
-    else snprintf(msg, sizeof(msg), T("%s ROM added: ready to play."), tg_games[g].name);
+    snprintf(msg, sizeof(msg), T("%s ROM added: ready to play."), tg_games[g].name);
     L.game = g;
     note(true, msg);
   } else if(kind == FILE_DSP) {
@@ -332,7 +330,7 @@ static void importFile(const char* path) {
     note(true, L.romOk[L.game] ? "DSP-4 firmware added: Top Gear 3000 is ready." : "DSP-4 firmware added. Now the Top Gear 3000 ROM.");
   } else {
     note(false, kind == FILE_UNREADABLE ? "That file couldn't be read."
-              : kind == FILE_BAD_DSP ? "That 8 KB file isn't the DSP-4 firmware Top Gear 3000 needs."
+              : kind == FILE_BAD_DSP ? "That 8 KB file isn't Top Gear 3000's DSP-4 firmware."
               : "That isn't an unmodified Top Gear, Top Gear 2 or Top Gear 3000 (USA) file.");
     return;
   }
@@ -451,7 +449,7 @@ static void chooseFile(bool dsp) {
 
 static bool launch(void) {
   if(!gameReady(L.game)) {
-    note(false, !L.romOk[L.game] ? "Choose this game's ROM first." : "Choose the DSP-4 firmware first.");
+    note(false, "Choose this game's ROM first.");
     L.focus = nextStep();
     return false;
   }
@@ -461,7 +459,7 @@ static bool launch(void) {
   const char* base = SDL_GetBasePath();
   snprintf(exe, sizeof(exe), "%s%s", base ? base : "", GAME_EXE);
   const char* args[5] = {exe, L.romPath[L.game], NULL, NULL, NULL};
-  if(L.game == TG_GAME_TOPGEAR3000) {
+  if(L.game == TG_GAME_TOPGEAR3000 && L.dspOk) {
     args[2] = "--dsp";
     args[3] = L.dspPath;
   }
@@ -897,7 +895,8 @@ static void fileLines(float y, const char* what, const char* path, bool ok, cons
   char name[40];
   fitName(name, sizeof(name), ok ? path : "", 24);
   text(LEFT_X + 20, y + 24, 2, ok ? kText : kFaint, name);
-  text(LEFT_X + 20, y + 48, 2, ok ? kGood : kBad, T(ok ? okText : missing));
+  bool optional = strncmp(missing, "Optional", 8) == 0;
+  text(LEFT_X + 20, y + 48, 2, ok ? kGood : optional ? kDim : kBad, T(ok ? okText : missing));
 }
 
 static void draw(void) {
@@ -937,7 +936,7 @@ static void draw(void) {
   panel(LEFT_X, cy, LEFT_W, ch, kPanel, 255);
   fileLines(cy + 14, "GAME ROM", L.romPath[L.game], L.romOk[L.game], "Verified: USA cartridge", "Needed: your own dump");
   if(L.game == TG_GAME_TOPGEAR3000) {
-    fileLines(cy + 98, "DSP-4 FIRMWARE", L.dspPath, L.dspOk, "Verified: DSP-4 program", "Needed: 8 KB chip dump");
+    fileLines(cy + 98, "DSP-4 FIRMWARE", L.dspPath, L.dspOk, "Verified: DSP-4 program", "Optional: built in");
     button(fileButton(F_ROM), L.focus == F_ROM, L.dialogOpen && L.focus == F_ROM ? "Choosing..." : "ROM file");
     button(fileButton(F_DSP), L.focus == F_DSP, L.dialogOpen && L.focus == F_DSP ? "Choosing..." : "DSP-4 file");
   } else {
@@ -968,9 +967,9 @@ static void draw(void) {
     wrapped(tx, ty + 34, bw, 2, kText,
       T("Your own unmodified dump of the USA cartridge (.sfc or .smc). You can also drop any game's files on this window."));
   } else if(L.focus == F_DSP) {
-    text(tx, ty, 2, kAccent2, T("Step 2: DSP-4 firmware"));
+    text(tx, ty, 2, kAccent2, T("Optional: DSP-4 firmware"));
     wrapped(tx, ty + 34, bw, 2, kText,
-      T("The cartridge's DSP-4 chip has its own program. Its 8192-byte dump is usually named dsp4.bin."));
+      T("The cartridge's DSP-4 chip is built in. If you have its 8192-byte dump (dsp4.bin), the chip can run from it instead."));
   } else if(L.focus == F_LANG) {
     text(tx, ty, 2, kAccent2, T("Language"));
     wrapped(tx, ty + 34, bw, 2, kText,
@@ -981,7 +980,7 @@ static void draw(void) {
       T("Starts the game with these options. Tab (or the gamepad's guide button) opens the options menu while you play."));
   } else {
     text(tx, ty, 2, kAccent2, T("Not ready yet"));
-    wrapped(tx, ty + 34, bw, 2, kText, T(!L.romOk[L.game] ? "Choose this game's ROM first." : "Choose the DSP-4 firmware first."));
+    wrapped(tx, ty + 34, bw, 2, kText, T("Choose this game's ROM first."));
   }
 
   // Play: a dark button with a thin orange edge, the word in the logo's style
@@ -1195,7 +1194,7 @@ int main(int argc, char** argv) {
             case SDL_GAMEPAD_BUTTON_START: L.focus = F_PLAY; activate(1); break;
             case SDL_GAMEPAD_BUTTON_EAST: running = false; break;
             case SDL_GAMEPAD_BUTTON_NORTH: setLang(L.lang + 1); break;
-            case SDL_GAMEPAD_BUTTON_WEST: L.focus = nextStep() == F_DSP ? F_DSP : F_ROM; activate(1); break;
+            case SDL_GAMEPAD_BUTTON_WEST: L.focus = F_ROM; activate(1); break;
             case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: setGame(L.game - 1); break;
             case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: setGame(L.game + 1); break;
           }

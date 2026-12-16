@@ -148,8 +148,8 @@ static bool findRom(const char* romArg, TgRom* rom, char* message, size_t messag
   return false;
 }
 
-// Top Gear 3000's DSP-4 firmware: the file given with --dsp, else dsp4.bin next to the ROM given, or next to the program.
-static bool loadDspFirmware(const char* romArg, const char* dspArg) {
+// Top Gear 3000's DSP-4 firmware (optional, the chip is also done in C): the file given with --dsp, else dsp4.bin next to the ROM given, or next to the program.
+static void loadDspFirmware(const char* romArg, const char* dspArg) {
   char paths[4][2048];
   int n = 0;
   if(dspArg) snprintf(paths[n++], sizeof(paths[0]), "%s", dspArg);
@@ -169,9 +169,8 @@ static bool loadDspFirmware(const char* romArg, const char* dspArg) {
     if(data == NULL) continue;
     bool ok = tg_game_set_dsp_firmware(app.game, data, size);
     SDL_free(data);
-    if(ok) return true;
+    if(ok) return;
   }
-  return false;
 }
 
 // Controls: controls.txt next to topgear.exe maps keys and gamepad buttons to SNES
@@ -1553,12 +1552,7 @@ int main(int argc, char** argv) {
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Top Gear", "Failed to start the game.", NULL);
     return 1;
   }
-  if(rom.game == TG_GAME_TOPGEAR3000 && !loadDspFirmware(romArg, dspArg)) {
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Top Gear 3000",
-      "Top Gear 3000 needs the DSP-4 chip's firmware too.\n\n"
-      "Put it next to topgear.exe (or next to the ROM) named \"dsp4.bin\" (8192 bytes).", NULL);
-    return 1;
-  }
+  if(rom.game == TG_GAME_TOPGEAR3000) loadDspFirmware(romArg, dspArg);
   // The translated C code runs the races; --original runs the game's own code throughout,
   // with its slowdown and loading pauses (recordings made that way can be checked call by
   // call: tg_headless --port verify).

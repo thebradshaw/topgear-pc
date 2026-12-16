@@ -20,9 +20,9 @@
 | Top Gear | `Top Gear (USA).sfc` | 524,288 bytes | `ca9889f17f184b3d99a2eaaa82af73e366f03ed00313fdd369e5e023b208e788` |
 | Top Gear 2 | `Top Gear 2 (USA).sfc` | 1,048,576 bytes | `76b2702c4be8b668c1017f2817c280283c275eaa41535bf6ffa2b8d2220b68c6` |
 | Top Gear 3000 | `Top Gear 3000 (USA).sfc` | 1,048,576 bytes | `6be49983976564f1fd9eff2f14f5bb41d3a0ff48573e39318088ecce286aca62` |
-| Top Gear 3000's DSP-4 chip firmware | `dsp4.bin` | 8,192 bytes | `752d03b2d74441e430b7f713001fa241f8bbcfc1a0d890ed4143f174dbe031da` |
+| Optional: Top Gear 3000's DSP-4 chip firmware | `dsp4.bin` | 8,192 bytes | `752d03b2d74441e430b7f713001fa241f8bbcfc1a0d890ed4143f174dbe031da` |
 
-A 512-byte copier header on a ROM is removed automatically. Top Gear 3000's cartridge has a DSP-4 chip, so it also needs that chip's firmware, dumped from your own cartridge.
+A 512-byte copier header on a ROM is removed automatically. Top Gear 3000's cartridge has a DSP-4 chip, which is built in (done in C), so its ROM is enough. If you have that chip's firmware, dumped from your own cartridge, the chip runs from it instead.
 
 A fan project, not affiliated with or endorsed by Kemco, Gremlin Graphics, Gremlin Interactive or Nintendo. Top Gear is a trademark of its owners.
 
@@ -44,15 +44,15 @@ The downloads above are always the latest release; older ones are on the [releas
 
 ## Status
 
-Version 2.0. All three games run as translated C: their races, menus and screens. Only the hardware handshakes (start-up, the sound program's upload, the interrupt entry points) and the SNES sound chip stay on the embedded reference emulator ([LakeSnes](https://github.com/angelo-wf/LakeSnes), MIT), which also checks the C code call by call against the original. For Top Gear 3000 it also runs the cartridge's DSP-4 chip, from your firmware file.
+Version 2.0. All three games run as translated C: their races, menus and screens. Only the hardware handshakes (start-up, the sound program's upload, the interrupt entry points) and the SNES sound chip stay on the embedded reference emulator ([LakeSnes](https://github.com/angelo-wf/LakeSnes), MIT), which also checks the C code call by call against the original. Top Gear 3000's DSP-4 chip is done in C as well.
 
 The C races drop the original's slowdown and loading pauses: a race updates every three frames, the original's normal pace, and loads at once. Run `topgear.exe --original` to play the game's own code throughout, slowdown included (the extras are off that way).
 
 ## Playing
 
-Open `topgear-launcher.exe`, choose your ROM, set the options and press Start. The launcher has a page for each game (Top Gear, Top Gear 2 and Top Gear 3000, which also needs the 8 KB DSP-4 chip firmware, `dsp4.bin`). Any of those files chosen or dropped on the window is recognised and goes to its game's page, and files sitting next to the launcher or in a `roms` folder beside it are found on their own, whatever they are called (they are recognised by their SHA-256 checksum, so the file picker is only needed for ROMs kept elsewhere). It works with a mouse, the keyboard or a gamepad (D-pad to choose, A to change, L/R to switch games, Start to play), remembers the files, and keeps the options in the same `settings.txt` as the game, so the options menu (Tab) in the game still changes them. Each page shows only the options that game supports. The launcher speaks English or Brazilian Portuguese: click the US or Brazilian flag at the top right (or press Y on a gamepad, or L on the keyboard). The choice is remembered, and the first time it follows your computer's language.
+Open `topgear-launcher.exe`, choose your ROM, set the options and press Start. The launcher has a page for each game (Top Gear, Top Gear 2 and Top Gear 3000). Any of those files chosen or dropped on the window is recognised and goes to its game's page, and files sitting next to the launcher or in a `roms` folder beside it are found on their own, whatever they are called (they are recognised by their SHA-256 checksum, so the file picker is only needed for ROMs kept elsewhere). It works with a mouse, the keyboard or a gamepad (D-pad to choose, A to change, L/R to switch games, Start to play), remembers the files, and keeps the options in the same `settings.txt` as the game, so the options menu (Tab) in the game still changes them. Each page shows only the options that game supports. The launcher speaks English or Brazilian Portuguese: click the US or Brazilian flag at the top right (or press Y on a gamepad, or L on the keyboard). The choice is remembered, and the first time it follows your computer's language.
 
-You can also skip the launcher: put `Top Gear (USA).sfc` next to `topgear.exe` or in its `roms` folder, or drag a ROM onto `topgear.exe` (or give its path on the command line). For Top Gear 3000, put `dsp4.bin` next to the ROM or `topgear.exe`, or pass `--dsp <file>`.
+You can also skip the launcher: put `Top Gear (USA).sfc` next to `topgear.exe` or in its `roms` folder, or drag a ROM onto `topgear.exe` (or give its path on the command line). Top Gear 3000 uses a `dsp4.bin` next to the ROM or `topgear.exe` (or given with `--dsp <file>`) if there is one, else the built-in chip.
 
 | Action | Keyboard | Gamepad |
 |---|---|---|
@@ -131,7 +131,7 @@ cmake --build build-win
 
 ## Tests
 
-`ctest --test-dir build` runs the ROM-free tests. Pass your ROMs (and Top Gear 3000's firmware) to enable the ROM tests: recorded races, menus and attract-mode runs whose RAM and picture hashes are pinned, played through the C code and checked against the original:
+`ctest --test-dir build` runs the ROM-free tests. Pass your ROMs (and, optionally, Top Gear 3000's firmware) to enable the ROM tests: recorded races, menus and attract-mode runs whose RAM and picture hashes are pinned, played through the C code and checked against the original:
 
 ```
 cmake -S . -B build -DTG_TEST_ROM="C:/path/to/Top Gear (USA).sfc" -DTG2_TEST_ROM="C:/path/to/Top Gear 2 (USA).sfc" -DTG3_TEST_ROM="C:/path/to/Top Gear 3000 (USA).sfc" -DTG3_TEST_DSP="C:/path/to/dsp4.bin"

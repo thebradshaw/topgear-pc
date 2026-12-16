@@ -256,7 +256,7 @@ if(TG_TEST_ROM)
   endif()
 endif()
 
-# Top Gear 2 and Top Gear 3000: their ROMs (and 3000's DSP-4 firmware) turn on these tests.
+# Top Gear 2 and Top Gear 3000: their ROMs turn on these tests.
 set(TG2_TEST_ROM "" CACHE FILEPATH "Your Top Gear 2 (USA) ROM, for its tests")
 if(TG2_TEST_ROM)
   # The first race with every translated Top Gear 2 routine checked against the original.
@@ -315,27 +315,33 @@ if(TG2_TEST_ROM)
   endif()
 endif()
 set(TG3_TEST_ROM "" CACHE FILEPATH "Your Top Gear 3000 (USA) ROM, for its tests")
-set(TG3_TEST_DSP "" CACHE FILEPATH "The DSP-4 firmware (dsp4.bin, 8192 bytes), for Top Gear 3000's tests")
-if(TG3_TEST_ROM AND TG3_TEST_DSP)
+# The DSP-4 chip is done in C (third_party/lakesnes/dsp4.c). Given a dump of the chip's firmware,
+# the same tests run on that instead: they must give the same RAM and pictures.
+set(TG3_TEST_DSP "" CACHE FILEPATH "Optional: the DSP-4 firmware (dsp4.bin, 8192 bytes), to run Top Gear 3000's tests on it")
+if(TG3_TEST_ROM)
+  set(TG3_DSP_ARGS)
+  if(TG3_TEST_DSP)
+    set(TG3_DSP_ARGS --dsp ${TG3_TEST_DSP})
+  endif()
   # Top Gear 3000's first race with every translated routine checked against the original.
-  add_test(NAME tg3_first_race COMMAND tg_headless --rom ${TG3_TEST_ROM} --dsp ${TG3_TEST_DSP} --port verify
+  add_test(NAME tg3_first_race COMMAND tg_headless --rom ${TG3_TEST_ROM} ${TG3_DSP_ARGS} --port verify
     --frames 14000 --input ${CMAKE_SOURCE_DIR}/tests/inputs/topgear3000/first_race.txt
     --expect-wram 9a4783b8c28a4eeb6a711bb56fdd294dffabe4e2913666150f8c68322a75d1e2
     --expect-frame 26110be1ee260b1507e3a0105d976e578199e67f71fa5425f9a9f6495d1ce775)
   # Weaving and firing through the first race to RACE OVER, the results and the title options.
-  add_test(NAME tg3_steer_race COMMAND tg_headless --rom ${TG3_TEST_ROM} --dsp ${TG3_TEST_DSP} --port verify
+  add_test(NAME tg3_steer_race COMMAND tg_headless --rom ${TG3_TEST_ROM} ${TG3_DSP_ARGS} --port verify
     --frames 15000 --input ${CMAKE_SOURCE_DIR}/tests/inputs/topgear3000/steer_race.txt
     --expect-wram 908be5772008becb73009f786b9b13de69ad4d4090b5ddf0bfd33a5a9fa03904
     --expect-frame 0eef84121d85e2473c104bf8216b56f928b346b2e86966956a9f6503b0e18717)
   # Two players, split screen, through the first race.
-  add_test(NAME tg3_race_2p COMMAND tg_headless --rom ${TG3_TEST_ROM} --dsp ${TG3_TEST_DSP} --port verify
+  add_test(NAME tg3_race_2p COMMAND tg_headless --rom ${TG3_TEST_ROM} ${TG3_DSP_ARGS} --port verify
     --frames 14000 --input ${CMAKE_SOURCE_DIR}/tests/inputs/topgear3000/race_2p.txt
     --expect-wram 2ad734a28654368e06868b62e81c8daa3ddaebe47bdcca66febb06fa7e3ba437
     --expect-frame cfb13e439d4cb60321559be755405b86967482bc6e37615cdb861a1d2e8f21dc)
   find_package(Python3 COMPONENTS Interpreter QUIET)
   if(Python3_FOUND)
     add_test(NAME tg3_analog_steer COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/analog_steer_check.py
-      --bin $<TARGET_FILE:tg_headless> --rom ${TG3_TEST_ROM} --dsp ${TG3_TEST_DSP} --game tg3
+      --bin $<TARGET_FILE:tg_headless> --rom ${TG3_TEST_ROM} ${TG3_DSP_ARGS} --game tg3
       --input ${CMAKE_SOURCE_DIR}/tests/inputs/topgear3000/steer_race.txt)
   endif()
 endif()

@@ -9,6 +9,7 @@ typedef struct Cart Cart;
 
 #include "snes.h"
 #include "statehandler.h"
+#include "dsp4.h"
 #include "necdsp.h"
 
 struct Cart {
@@ -20,6 +21,7 @@ struct Cart {
   uint8_t* ram;
   uint32_t ramSize;
   NecDsp* dsp;  // DSP-1 to DSP-4 chip, when its firmware was given (snes_setDspFirmware)
+  Dsp4* dsp4;   // or the DSP-4 done in C, which needs no firmware (snes_useDsp4)
 };
 
 // TODO: how to handle reset & load?

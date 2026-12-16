@@ -11,3 +11,5 @@ Local changes (marked "topgear-pc" in the source):
   optional hdmaWriteHook called for every B-bus write made by HDMA (dma.c sets inHdma).
 - statehandler.c: byte and word arrays saved and loaded in one pass instead of per byte.
 - dma.c/dma.h: dma_runPending, to run a started DMA at once.
+- cart.c/cart.h, snes_other.c, dsp4.c/dsp4.h: Top Gear 3000's DSP-4 chip done in C (our own
+  file, not from LakeSnes), used unless its firmware is given.
