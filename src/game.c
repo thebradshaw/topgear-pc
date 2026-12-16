@@ -18,6 +18,8 @@ struct TgGame {
   TgLockstep* lockstep;
   bool tg2;  // Top Gear 2
   bool tg3;  // Top Gear 3000
+  bool tallRoad;   // Top Gear 2 / 3000: the tall road setting
+  bool camSmooth;  // the camera smoothing setting
 };
 
 TgGame* tg_game_create(const TgRom* rom) {
@@ -200,12 +202,12 @@ bool tg_game_interp(TgGame* game, float t) { return ppu_interpCompose(game->snes
 // a higher camera; the sky and scenery move up with the horizon, the HUD and car stay.
 static void updateFlags(TgGame* game);
 
-void tg_game_set_tall_road(TgGame* game, bool on) {
+// Top Gear 2 and 3000 compose their 1-player race frames again (port2/nmi.c, port3/road.c)
+// for the tall road, and for camera smoothing too (with the road at its own height).
+static void updateTall(TgGame* game) {
   Ppu* ppu = game->snes->ppu;
-  if(!game->tg2 && !game->tg3) {
-    ppu->roadScale = on ? 2.0f : 0;
-    return;
-  }
+  ppu->tallScale = game->tallRoad ? 2.0f : 1.0f;
+  bool on = game->tallRoad || game->camSmooth;
   if(on == tg_port_tall_road) return;
   tg_port_tall_road = on;
   // Where each game's road starts on level ground, and the line its car stands on.
@@ -213,6 +215,24 @@ void tg_game_set_tall_road(TgGame* game, bool on) {
   ppu->tallAnchor = (int16_t) (game->tg3 ? 211 : 215);
   updateRedraw(game);
   updateFlags(game);
+}
+
+void tg_game_set_tall_road(TgGame* game, bool on) {
+  Ppu* ppu = game->snes->ppu;
+  if(!game->tg2 && !game->tg3) {
+    ppu->roadScale = on ? 2.0f : 0;
+    return;
+  }
+  game->tallRoad = on;
+  updateTall(game);
+}
+
+// Camera smoothing: hills move the horizon gently (ppu_full.c). In Top Gear it works in the
+// full view, in Top Gear 2 and 3000 in 1-player races.
+void tg_game_set_camera_smoothing(TgGame* game, bool on) {
+  game->snes->ppu->camSmooth = on;
+  game->camSmooth = on;
+  if(game->tg2 || game->tg3) updateTall(game);
 }
 void tg_game_set_rival_view(TgGame* game, bool on) { game->snes->ppu->rivalView = on; }
 void tg_game_set_hud_layout(TgGame* game, bool mapTop, bool speedBottom) {
@@ -252,6 +272,44 @@ void tg_game_set_analog_steer(TgGame* game, int player, int value) {
   if(value < -TG_ANALOG_FULL) value = -TG_ANALOG_FULL;
   if(value > TG_ANALOG_FULL) value = TG_ANALOG_FULL;
   tg_port_analog_steer[player - 1] = (int16_t) value;
+}
+
+void tg_game_set_best_times(TgGame* game, bool on) {
+  (void) game;
+  tg_port_best_times = on;
+}
+
+bool tg_game_best_times_changed(TgGame* game) {
+  (void) game;
+  bool c = tg_port_best_changed;
+  tg_port_best_changed = false;
+  return c;
+}
+
+// File: text, one "course frames" line per course with a time.
+bool tg_game_save_best_times(TgGame* game, const char* path) {
+  (void) game;
+  FILE* f = fopen(path, "w");
+  if(f == NULL) return false;
+  fputs("# Top Gear: best race time on each course (course number, then frames at 60 a second)\n", f);
+  for(int c = 0; c < TG_BEST_COURSES; c++)
+    if(tg_port_best[c] != 0) fprintf(f, "%d %u\n", c, (unsigned) tg_port_best[c]);
+  return fclose(f) == 0;
+}
+
+bool tg_game_load_best_times(TgGame* game, const char* path) {
+  (void) game;
+  FILE* f = fopen(path, "r");
+  if(f == NULL) return false;
+  char line[128];
+  while(fgets(line, sizeof(line), f)) {
+    int c;
+    unsigned t;
+    if(line[0] == '#' || sscanf(line, "%d %u", &c, &t) != 2) continue;
+    if(c >= 0 && c < TG_BEST_COURSES && t > 0 && t < 0x8000) tg_port_best[c] = (uint16_t) t;
+  }
+  fclose(f);
+  return true;
 }
 
 bool tg_game_ghosts_changed(TgGame* game) {

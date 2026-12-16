@@ -94,6 +94,14 @@ static TgResumePoint* g_resumeAt = &g_resumeDefault;
 const TgResumePoint* tg_port_resume_point(void) { return g_resumeAt; }
 void tg_port_use_resume_point(TgResumePoint* rp) { g_resumeAt = rp ? rp : &g_resumeDefault; }
 
+void tg_port_reset(void) {
+  g_resumeDefault = (TgResumePoint) { 0 };
+  g_resumeAt = &g_resumeDefault;
+  g_declined = false;
+  g_emulatedDepth = 0;
+  g_minSp = 0xffff;
+}
+
 void tg_port_wait(void) {
   Cpu* cpu = g_snes->cpu;
   *g_resumeAt = (TgResumePoint) { cpu->pc, cpu->sp, cpu->k, true };
@@ -205,16 +213,6 @@ bool tg_port_take_leave(uint32_t* adr) {
   g_leaving = false;
   *adr = g_leave;
   return l;
-}
-
-// After the machine is reset: forget the state of calls that were under way.
-void tg_port_reset(void) {
-  g_declined = false;
-  g_emulatedDepth = 0;
-  g_minSp = 0xffff;
-  g_resumeDefault = (TgResumePoint) { 0 };
-  g_resumeAt = &g_resumeDefault;
-  g_leaving = false;
 }
 
 uint8_t tg_port_set_bank(uint8_t bank) {

@@ -73,8 +73,11 @@ void MenuDrawCourseLength(TgRegs* r) {
 }
 
 // $0F:8A81: the course's lap record ($1FB2) and its number as sprites.
+// With best times on (best_times.c), the players' own best on the course instead, or NONE.
 void MenuDrawLapRecord(TgRegs* r) {
-  r->a = ram16((uint16_t) (0x1FB2 + ((ram16(CarTypeIndex) & 0x00FF) << 1)));
+  uint16_t course = ram16(CarTypeIndex) & 0x00FF;
+  uint16_t best = tg_port_best_times ? tg_port_best_time(course) : 0;
+  r->a = tg_port_best_times ? best : ram16((uint16_t) (0x1FB2 + (course << 1)));
   MenuFormatTime(r);
   uint16_t t68 = ram16(0x68), t6a = ram16(0x6A), t6c = ram16(0x6C), t6e = ram16(0x6E);
   for(int x = 0x0E; x >= 0; x -= 2) ram16_set((uint16_t) (0x66 + x), rom16(0x0FAC81 + (uint32_t) x));
@@ -82,6 +85,11 @@ void MenuDrawLapRecord(TgRegs* r) {
   ram16_set(0x6D, t6c);
   ram16_set(0x6B, t6a);
   g_ram[0x6A] = (uint8_t) (t68 >> 8);
+  if(tg_port_best_times && best == 0) {
+    // Not raced yet. The sprite font has no dash, so it says so in letters.
+    static const char none[7] = {' ', ' ', 'N', 'O', 'N', 'E', ' '};
+    for(int i = 0; i < 7; i++) g_ram[0x6A + i] = (uint8_t) none[i];
+  }
   r->x = 0x0066;
   MenuDrawTextSpritesAt(r);
   ram16_set(0x66, 0x1616);
@@ -130,6 +138,9 @@ void MenuDrawRaceResults(TgRegs* r) {
   ram16_set(0x7D, 0);
   uint16_t x = (uint16_t) ((g_ram[0x1F12]) << 1);
   uint16_t rec = (uint16_t) (0x1FB2 + (uint16_t) (ram16(CarTypeIndex) << 1));
+  // Best times (best_times.c): the players' own finishing times, before they are changed below.
+  tg_port_best_note(ram16(CarTypeIndex), ram16(RaceP1FinishTime));
+  if(g_ram[0x1F04] != 0) tg_port_best_note(ram16(CarTypeIndex), ram16(RaceP2FinishTime));
   uint16_t t = ram16((uint16_t) (0x1F26 + x));
   ram16_set(0x7B, t);
   if(t < ram16(rec)) ram16_set(rec, t);

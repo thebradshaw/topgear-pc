@@ -47,6 +47,7 @@ typedef struct {
   bool speedBottom;  // full view: the speedometer and timer go to the bottom right
   bool infiniteFuel;  // the infinite fuel cheat
   bool rivalView;  // full view: the rival's view stays in the bottom quarter
+  bool camSmooth;  // camera smoothing ("camera on")
   int16_t steer[3];  // each player's analog steering, -4096 .. 4096 (0: none)
   bool unlockPending;  // auto-save: countries to open before the next frame
   uint16_t unlock;

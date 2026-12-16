@@ -30,8 +30,6 @@ typedef struct TgLockstep TgLockstep;
 
 TgLockstep* tg_lockstep_create(Snes* snes, const uint8_t* rom, TgPortMode mode);
 void tg_lockstep_destroy(TgLockstep* ls);
-// After the machine is reset: forget routines waiting for interrupts.
-void tg_lockstep_reset(TgLockstep* ls);
 TgPortMode tg_lockstep_mode(const TgLockstep* ls);
 
 // From the CPU's call hook: true when a translated routine handled the call.
@@ -40,6 +38,9 @@ bool tg_lockstep_on_opcode(TgLockstep* ls, Cpu* cpu);
 void tg_lockstep_on_write(TgLockstep* ls, uint32_t adr, uint8_t val);
 void tg_lockstep_on_read(TgLockstep* ls, uint32_t adr, uint8_t val);
 void tg_lockstep_on_hdma_write(TgLockstep* ls, uint8_t adr, uint8_t val);
+// After the machine is reset: forgets the routines left waiting for an interrupt, which
+// the restarted game will never come back to, so it starts with both fiber slots free.
+void tg_lockstep_reset(TgLockstep* ls);
 // True while C code is running, so tracing and coverage can ignore its bus accesses.
 bool tg_lockstep_in_c(const TgLockstep* ls);
 
