@@ -70,7 +70,7 @@ void Tg3RoadPieces(TgRegs* r) {
   if(w(0x0226) >= w(0x1EDE)) {
     ws(0x0226, (uint16_t) (w(0x1EE0) + w(0x0226)));
     ws(0x023E, (uint16_t) (w(0x1EE0) + w(0x023E)));
-    uint32_t x = 0x7E0000u + ((w(0x1EDE) << 1) & 0x3E);
+    uint32_t x = 0x7E3DECu + ((w(0x1EDE) << 1) & 0x3E);  // the edge table
     uint16_t t = (uint16_t) (m(x + 2) - m(x + 4));
     uint16_t a = (uint16_t) (t + m(x + 2));
     ms(x, a);
