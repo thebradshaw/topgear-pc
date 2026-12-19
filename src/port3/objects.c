@@ -41,8 +41,8 @@ static void add_product(TgRegs* r, uint16_t y, uint16_t o) {
 // $01:FBB1: finds the road segment the object is on, moving its pointer (+$2C) along the
 // list in bank $84 while its section (+$02) is $3F or more past the segment's start. The
 // first time (flag bit 6 clear) that is all; after that a new segment also picks a lane
-// at random and adds the segment's jump (+$10) to the section. When the section reaches
-// +$2E, it jumps by +$30.
+// at random and either adds the segment's jump (+$10) to the section or, in the other
+// lane, sets a jump ahead (+$2E/+$30). When the section reaches +$2E, it jumps by +$30.
 void Tg3ObjectSegment(TgRegs* r) {
   if(r->db != 0x7E) {
     tg_port_decline();
@@ -67,11 +67,14 @@ void Tg3ObjectSegment(TgRegs* r) {
       r->a = a;
     }
   }
-  uint16_t x = f(y, 0x2C);
-  r->x = x;
-  r->c = true;
-  a = sbc16(r, f(y, 0x02), rom16(0x840000 + x));
-  if(r->c) {
+  // $01:FBDE. Both ways out of a new segment go back here, so a fast object can cross
+  // several segments in one frame (returning after one left cars filed behind the camera).
+  for(;;) {
+    uint16_t x = f(y, 0x2C);
+    r->x = x;
+    r->c = true;
+    a = sbc16(r, f(y, 0x02), rom16(0x840000 + x));
+    if(!r->c) break;
     uint16_t past = a;
     uint16_t flags = f(y, 0x2A);
     if(!(flags & 0x10)) {
@@ -81,25 +84,23 @@ void Tg3ObjectSegment(TgRegs* r) {
       fs(y, 0x2A, (r->a & 0x20) | f(y, 0x2A) | 0x10);
     }
     cmp16(r, past, 0x003F);
-    if(r->c) {
+    if(!r->c) break;
+    r->c = false;
+    a = adc16(r, x, 0x0014);
+    fs(y, 0x2C, a);
+    a = f(y, 0x2A);
+    if(a & 0x20) {
+      // $01:FC59: the segment's own jump: +$2E = its start + its length + $3F, +$30 its
+      // distance (with the X of the segment just left).
       r->c = false;
-      a = adc16(r, x, 0x0014);
-      fs(y, 0x2C, a);
-      a = f(y, 0x2A);
-      r->a = a;
-      if(a & 0x20) {
-        r->n = (a & 0x8000) != 0;  // LDA, then BIT #$20
-        r->z = false;
-        return;
-      }
-      r->c = false;
-      fs(y, 0x02, adc16(r, rom16(0x840010 + x), f(y, 0x02)));
-      a = (uint16_t) (0x0080 | f(y, 0x2A));
-      fs(y, 0x2A, a);
-      flags_nz16(r, a);
-      r->a = a;
-      return;
+      a = adc16(r, rom16(0x840000 + x), rom16(0x840010 + x));
+      fs(y, 0x2E, adc16(r, a, 0x003F));
+      fs(y, 0x30, rom16(0x840012 + x));
+      continue;
     }
+    r->c = false;
+    fs(y, 0x02, adc16(r, rom16(0x840010 + x), f(y, 0x02)));
+    fs(y, 0x2A, (uint16_t) (0x0080 | f(y, 0x2A)));
   }
   a = f(y, 0x02);
   cmp16(r, a, f(y, 0x2E));
