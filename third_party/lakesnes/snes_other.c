@@ -292,6 +292,15 @@ static void readHeader(const uint8_t* data, int length, int location, CartHeader
 
 void snes_dspSync(Snes* snes, bool forRead) {
   if(snes->cart->dsp) necdsp_runUntilReady(snes->cart->dsp, snes->cycles, forRead);
+  if(snes->cart->dsp4) dsp4_sync(snes->cart->dsp4, snes->cycles);
+}
+
+void snes_useDsp4(Snes* snes) {
+  if(snes->cart->dsp4 == NULL) snes->cart->dsp4 = calloc(1, sizeof(Dsp4));
+  if(snes->cart->dsp4 == NULL) return;
+  dsp4_reset(snes->cart->dsp4, snes->cycles);
+  free(snes->cart->dsp);
+  snes->cart->dsp = NULL;
 }
 
 bool snes_setDspFirmware(Snes* snes, const uint8_t* data, int size) {
@@ -302,6 +311,8 @@ bool snes_setDspFirmware(Snes* snes, const uint8_t* data, int size) {
   }
   free(snes->cart->dsp);
   snes->cart->dsp = dsp;
+  free(snes->cart->dsp4);
+  snes->cart->dsp4 = NULL;
   dsp->cycles = snes->cycles;
   return true;
 }

@@ -24,6 +24,7 @@ Cart* cart_init(Snes* snes) {
   cart->ram = NULL;
   cart->ramSize = 0;
   cart->dsp = NULL;
+  cart->dsp4 = NULL;
   return cart;
 }
 
@@ -31,6 +32,7 @@ void cart_free(Cart* cart) {
   if(cart->rom != NULL) free(cart->rom);
   if(cart->ram != NULL) free(cart->ram);
   free(cart->dsp);
+  free(cart->dsp4);
   free(cart);
 }
 
@@ -41,11 +43,12 @@ void cart_reset(Cart* cart) {
     cart->dsp->cycles = cart->snes->cycles;
     cart->dsp->frac = 0;
   }
+  if(cart->dsp4) dsp4_reset(cart->dsp4, cart->snes->cycles);
 }
 
 // LoROM DSP chips at banks 30-3f / b0-bf, $8000-$ffff: data register below $c000, status above.
 static bool isDsp(Cart* cart, uint8_t bank, uint16_t adr) {
-  return cart->dsp != NULL && (bank & 0x7f) >= 0x30 && (bank & 0x7f) < 0x40 && adr >= 0x8000;
+  return (cart->dsp != NULL || cart->dsp4 != NULL) && (bank & 0x7f) >= 0x30 && (bank & 0x7f) < 0x40 && adr >= 0x8000;
 }
 
 bool cart_handleTypeState(Cart* cart, StateHandler* sh) {
@@ -77,6 +80,15 @@ void cart_handleState(Cart* cart, StateHandler* sh) {
     sh_handleBools(sh, &d->drOut, &d->fa.ov0, &d->fa.ov1, &d->fa.z, &d->fa.c, &d->fa.s0, &d->fa.s1,
       &d->fb.ov0, &d->fb.ov1, &d->fb.z, &d->fb.c, &d->fb.s0, &d->fb.s1, NULL);
     sh_handleLongLongs(sh, &d->cycles, &d->frac, NULL);
+  }
+  if(cart->dsp4 != NULL) {
+    Dsp4* d = cart->dsp4;
+    sh_handleWordArray(sh, d->ram, 256);
+    sh_handleWordArray(sh, d->stack, 8);
+    sh_handleWords(sh, &d->a, &d->b, &d->k, &d->l, &d->tr, &d->trb, &d->rp, &d->dr, &d->sr, &d->resume, NULL);
+    sh_handleBytes(sh, &d->dp, &d->sp, &d->mode, NULL);
+    sh_handleBools(sh, &d->fa.s, &d->fa.z, &d->fa.c, &d->fb.s, &d->fb.z, &d->fb.c, NULL);
+    sh_handleLongLongs(sh, &d->cycles, &d->frac, &d->steps, &d->readyAt, &d->waitAt, NULL);
   }
 }
 
@@ -131,6 +143,10 @@ void cart_write(Cart* cart, uint8_t bank, uint16_t adr, uint8_t val) {
 
 static uint8_t cart_readLorom(Cart* cart, uint8_t bank, uint16_t adr) {
   if(isDsp(cart, bank, adr)) {
+    if(cart->dsp4) {
+      uint64_t now = cart->snes->cycles;
+      return adr < 0xc000 ? dsp4_readDr(cart->dsp4, now) : dsp4_readSr(cart->dsp4, now);
+    }
     necdsp_catchUp(cart->dsp, cart->snes->cycles);
     return adr < 0xc000 ? necdsp_readDr(cart->dsp) : necdsp_readSr(cart->dsp);
   }
@@ -148,6 +164,10 @@ static uint8_t cart_readLorom(Cart* cart, uint8_t bank, uint16_t adr) {
 
 static void cart_writeLorom(Cart* cart, uint8_t bank, uint16_t adr, uint8_t val) {
   if(isDsp(cart, bank, adr)) {
+    if(cart->dsp4) {
+      if(adr < 0xc000) dsp4_writeDr(cart->dsp4, val, cart->snes->cycles);
+      return;
+    }
     necdsp_catchUp(cart->dsp, cart->snes->cycles);
     if(adr < 0xc000) necdsp_writeDr(cart->dsp, val);
     return;
