@@ -1,16 +1,10 @@
-## What's new in 2.3.0
+## What's new in 2.4.0
 
-### New options (off by default)
-- **Camera smoothing (all three games):** on hilly tracks the horizon moves gently, about half as far, instead of jumping a few rows at a time. Your car stays put and the road ahead stretches a little to fit. In Top Gear it works in the full-screen view; in Top Gear 2 and Top Gear 3000 it works in 1-player races, with or without Tall road. Turn it on in the launcher (Motion), the Tab menu or `settings.txt`.
-- **Your best times (Top Gear):** the course preview's lap record shows your own best finishing time on that course, or NONE if you haven't finished a race there yet. Times are kept in `best-times.txt` next to the game, and races run before you turn the option on still count.
+### New
+- **Fast forward (all three games):** hold Backspace, or click a gamepad's right stick, and the game runs 4 times as fast until you let go. Handy for menus, attract screens and long straights. Sound keeps playing at its normal pitch (it skips ahead rather than going squeaky). Pick 2x, 3x, 4x, 6x or 8x in the options menu (Tab), where the key and button can be changed too. Recordings and replays are unaffected.
+- **Top Gear 3000 no longer needs `dsp4.bin`:** the cartridge's DSP-4 chip is now built in, done in C, so the ROM alone is enough. If you have the firmware, it's still used. Thanks to cricastrocoli.
 
 ### Fixes
-- **Top Gear 2 rain courses in widescreen or the full view:** the map shows in yellow with its place names in the right spots again, and the speech bubbles are white with readable text instead of inverted colours and broken letters.
-- **Linux:** the game no longer crashes at start-up on distributions whose compiler turns on extra stack checks by default (such as Ubuntu), and Top Gear 2's menus run faster.
-- **Reset:** resetting the game restarts it cleanly instead of sometimes leaving a black screen.
-- **Mouse:** in fullscreen the pointer is hidden and stays in the window; in a window it shows. This now works the same whichever way you switch (F11, Alt+Enter, Esc, the options menu or at start-up).
+- **Top Gear 3000 at very high speed:** the race no longer freezes (seen around 333 km/h), and your car no longer vanishes above roughly 300 km/h. Thanks to cricastrocoli.
 
-### License
-Top Gear PC is now free software under the **GNU General Public License v3** (GPL-3.0-only). You can study, share and change the code, as long as what you share stays under the same license. The games themselves, your ROMs and the DSP-4 firmware are not covered, and none of them are included. See `LICENSE` for the details.
-
-Everything from 2.2 (Tall road, analog steering, the Brazilian Portuguese launcher, ROMs found on their own and portable files) is still here.
+Everything from 2.3 (camera smoothing, your best times in Top Gear, the GPL v3 license) and 2.2 (Tall road, analog steering, the Brazilian Portuguese launcher, ROMs found on their own and portable files) is still here.
