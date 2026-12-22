@@ -85,6 +85,7 @@ static struct {
   bool highFps;  // enhancement: in-between frames at the display's rate (Shift+F6, --high-fps)
   bool vsync;  // wait for the display's refresh before showing a picture (Tab menu, --no-vsync); on by default
   bool vsyncNow;  // what the renderer was last set to
+  int fastSpeed;  // fast forward: frames run per frame of time while FAST is held (Tab menu)
   bool fullView;  // enhancement: 1-player races fill the whole screen (F9, --full-view)
   bool recordedFullView;
   bool tallRoad;  // full view with the road twice as tall, filling the screen (F9 again, --tall-road)
@@ -178,7 +179,11 @@ static void loadDspFirmware(const char* romArg, const char* dspArg) {
 
 // Controls: controls.txt next to topgear.exe maps keys and gamepad buttons to SNES
 // buttons (written with the defaults when missing).
-static const char* kButtonNames[12] = {"B", "Y", "SELECT", "START", "UP", "DOWN", "LEFT", "RIGHT", "A", "X", "L", "R"};
+// FAST is not a SNES button: held, the game runs faster (the frontend's own, never sent to
+// the game or written to recordings).
+#define BUTTON_COUNT 13
+#define BTN_FAST (1 << 12)
+static const char* kButtonNames[BUTTON_COUNT] = {"B", "Y", "SELECT", "START", "UP", "DOWN", "LEFT", "RIGHT", "A", "X", "L", "R", "FAST"};
 
 typedef struct Binding {
   bool pad;
@@ -195,6 +200,7 @@ static const char* kDefaultControls =
   "# <SNES button> pad <gamepad button>. A button can have several bindings.\n"
   "# SNES buttons: B Y SELECT START UP DOWN LEFT RIGHT A X L R\n"
   "# Key names as SDL writes them (Z, Return, Right Shift, Keypad Enter, Space, ...).\n"
+  "# FAST is fast forward: held, the game runs several times faster (speed in the Tab menu).\n"
   "# Gamepad buttons by position: a (bottom) b (right) x (left) y (top) back start\n"
   "# leftshoulder rightshoulder dpup dpdown dpleft dpright. The left stick steers and the\n"
   "# triggers work as L and R. Start a line with P2 for player 2's keys (P2 B key N).\n"
@@ -203,7 +209,8 @@ static const char* kDefaultControls =
   "B key Z\nA key X\nY key A\nX key S\nL key Q\nR key W\n"
   "START key Return\nSTART key Keypad Enter\nSELECT key Right Shift\n"
   "B pad a\nA pad b\nY pad x\nX pad y\nL pad leftshoulder\nR pad rightshoulder\n"
-  "START pad start\nSELECT pad back\nUP pad dpup\nDOWN pad dpdown\nLEFT pad dpleft\nRIGHT pad dpright\n";
+  "START pad start\nSELECT pad back\nUP pad dpup\nDOWN pad dpdown\nLEFT pad dpleft\nRIGHT pad dpright\n"
+  "FAST key Backspace\nFAST pad rightstick\n";
 
 static void parseControls(const char* text) {
   bindingCount = 0;
@@ -227,7 +234,7 @@ static void parseControls(const char* text) {
     if(line[0] == '#' || sscanf(start, "%15s %7s %n", name, device, &used) < 2 || used == 0) continue;
     const char* what = start + used;
     int b = -1;
-    for(int i = 0; i < 12; i++) if(SDL_strcasecmp(name, kButtonNames[i]) == 0) b = i;
+    for(int i = 0; i < BUTTON_COUNT; i++) if(SDL_strcasecmp(name, kButtonNames[i]) == 0) b = i;
     if(b < 0 || bindingCount == SDL_arraysize(bindings)) continue;
     Binding bind = {false, 0, (uint16_t) (1 << b), player};
     if(SDL_strcasecmp(device, "key") == 0) {
@@ -252,7 +259,16 @@ static void loadControls(void) {
   if(text) {
     parseControls(text);
     SDL_free(text);
-    if(bindingCount > 0) return;
+    if(bindingCount > 0) {
+      // A controls.txt from before fast forward: its default key and button join it.
+      bool fast = false;
+      for(int i = 0; i < bindingCount; i++) if(bindings[i].button == BTN_FAST) fast = true;
+      if(!fast && bindingCount + 2 <= (int) SDL_arraysize(bindings)) {
+        bindings[bindingCount++] = (Binding) {false, (int) SDLK_BACKSPACE, BTN_FAST, 1};
+        bindings[bindingCount++] = (Binding) {true, SDL_GAMEPAD_BUTTON_RIGHT_STICK, BTN_FAST, 1};
+      }
+      return;
+    }
   } else {
     SDL_SaveFile(path, kDefaultControls, strlen(kDefaultControls));
   }
@@ -511,6 +527,17 @@ static const Setting kSettings[] = {
   {"analog_steer", &app.analogSteer}, {"best_times", &app.bestTimes},
 };
 
+static const int kFastSpeeds[] = {2, 3, 4, 6, 8};
+#define FAST_SPEED_COUNT ((int) SDL_arraysize(kFastSpeeds))
+
+static int clampFastSpeed(int v) { return v < 2 ? 2 : v > 8 ? 8 : v; }
+
+// The first key bound to FAST, for the Tab menu.
+static const char* fastKeyName(void) {
+  for(int i = 0; i < bindingCount; i++) if(!bindings[i].pad && bindings[i].button == BTN_FAST) return SDL_GetKeyName((SDL_Keycode) bindings[i].code);
+  return "FAST";
+}
+
 static void loadSettings(void) {
   char* text = SDL_LoadFile(app.settingsPath, NULL);
   if(text == NULL) return;
@@ -523,6 +550,7 @@ static void loadSettings(void) {
       for(size_t i = 0; i < SDL_arraysize(kSettings); i++) if(strcmp(name, kSettings[i].name) == 0) *kSettings[i].value = value != 0;
       if(strcmp(name, "aspect") == 0 && value >= 0 && value < ASPECT_COUNT) app.aspect = (AspectMode) value;
       if(strcmp(name, "filter") == 0 && value >= 0 && value < FILTER_COUNT) app.filter = (FilterMode) value;
+      if(strcmp(name, "fast_forward") == 0) app.fastSpeed = clampFastSpeed(value);
     }
     line = next;
   }
@@ -533,7 +561,7 @@ static void saveSettings(void) {
   if(!app.settingsPath[0] || app.replaying) return;
   FILE* f = fopen(app.settingsPath, "w");
   if(f == NULL) return;
-  fprintf(f, "aspect %d\nfilter %d\n", (int) app.aspect, (int) app.filter);
+  fprintf(f, "aspect %d\nfilter %d\nfast_forward %d\n", (int) app.aspect, (int) app.filter, app.fastSpeed);
   for(size_t i = 0; i < SDL_arraysize(kSettings); i++) fprintf(f, "%s %d\n", kSettings[i].name, *kSettings[i].value ? 1 : 0);
   fclose(f);
 }
@@ -827,7 +855,7 @@ static void uploadPicture(void) {
 }
 
 static void runFrame(int samples) {
-  uint16_t input[3] = {0, app.keys[1] | padButtons(app.pads[0]) | wheelButtons(), app.keys[2] | padButtons(app.pads[1])};
+  uint16_t input[3] = {0, (app.keys[1] | padButtons(app.pads[0]) | wheelButtons()) & ~BTN_FAST, (app.keys[2] | padButtons(app.pads[1])) & ~BTN_FAST};
   // Analog steering: player 1's wheel (when turned) or first gamepad, player 2's gamepad.
   app.analog[1] = app.analog[2] = 0;
   if(app.analogSteer && app.wideOk) {
@@ -980,7 +1008,7 @@ static void runFrame(int samples) {
 
   uploadPicture();
 
-  if(!app.audio) return;
+  if(!app.audio || samples < 0) return;  // fast forward: only one frame in each step is heard
   // Keep about three frames of sound queued. The game's clock and the sound card's never
   // quite agree, so rather than let the queue run dry (gaps) or drop a frame when it gets
   // long (a jump), each frame's sound is made up to 0.5% longer or shorter: too little to
@@ -1012,7 +1040,7 @@ static void runFrame(int samples) {
 
 typedef enum {
   MI_RESUME, MI_ASPECT, MI_FILTER, MI_INTEGER, MI_FULLSCREEN, MI_WIDE, MI_FULLVIEW, MI_MAPPOS, MI_SPEEDPOS, MI_CAMERA, MI_SIDE,
-  MI_COLOUR, MI_VSYNC, MI_SMOOTH, MI_HIGHFPS, MI_GHOST, MI_BEST, MI_FUEL, MI_AUTOSAVE, MI_RUMBLE, MI_MUSIC, MI_ANALOG, MI_WHEEL, MI_WHEELSET, MI_SWAP, MI_KEYS,
+  MI_COLOUR, MI_VSYNC, MI_FAST, MI_SMOOTH, MI_HIGHFPS, MI_GHOST, MI_BEST, MI_FUEL, MI_AUTOSAVE, MI_RUMBLE, MI_MUSIC, MI_ANALOG, MI_WHEEL, MI_WHEELSET, MI_SWAP, MI_KEYS,
   MI_KEYS2, MI_PADS, MI_RESET, MI_QUIT, MI_COUNT
 } MenuItem;
 
@@ -1116,7 +1144,7 @@ static void saveControls(void) {
   }
   for(int i = 0; i < bindingCount; i++) {
     int b = 0;
-    while(b < 12 && bindings[i].button != (uint16_t) (1 << b)) b++;
+    while(b < BUTTON_COUNT - 1 && bindings[i].button != (uint16_t) (1 << b)) b++;
     if(bindings[i].pad) fprintf(f, "%s pad %s\n", kButtonNames[b], SDL_GetGamepadStringForButton((SDL_GamepadButton) bindings[i].code));
     else fprintf(f, "%s%s key %s\n", bindings[i].player == 2 ? "P2 " : "", kButtonNames[b], SDL_GetKeyName((SDL_Keycode) bindings[i].code));
   }
@@ -1157,6 +1185,7 @@ static void menuItemText(int i, char* out, size_t size) {
     case MI_SMOOTH: snprintf(out, size, "Smooth motion      %s", onOff(app.smooth)); break;
     case MI_HIGHFPS: snprintf(out, size, "High frame rate    %s", app.highFpsOk ? onOff(app.highFps) : "Top Gear only"); break;
     case MI_VSYNC: snprintf(out, size, "VSync              %s", onOff(app.vsync)); break;
+    case MI_FAST: snprintf(out, size, "Fast forward       %dx (hold %s)", app.fastSpeed, fastKeyName()); break;
     case MI_GHOST: snprintf(out, size, "Ghost car          %s", onOff(app.ghost)); break;
     case MI_BEST: snprintf(out, size, "Your best times    %s", app.gameId != TG_GAME_TOPGEAR ? "Top Gear only" : app.wideOk ? onOff(app.bestTimes) : "not with --original"); break;
     case MI_FUEL: snprintf(out, size, "Infinite fuel      %s", app.wideOk ? onOff(app.infiniteFuel) : "not with --original"); break;
@@ -1176,7 +1205,7 @@ static void menuItemText(int i, char* out, size_t size) {
   }
 }
 
-static int menuCount(void) { return menu.page == 0 ? MI_COUNT : menu.page == 4 ? WI_COUNT : 13; }
+static int menuCount(void) { return menu.page == 0 ? MI_COUNT : menu.page == 4 ? WI_COUNT : BUTTON_COUNT + 1; }
 
 // The wheel button that does an action (the first), or -1.
 static int wheelActButton(TgWheelAction act) {
@@ -1295,7 +1324,7 @@ static void menuActivate(int dir) {
     return;
   }
   if(menu.page != 0) {
-    if(menu.sel == 12) {
+    if(menu.sel == BUTTON_COUNT) {
       menuBack();
     } else {
       menu.binding = menu.sel;
@@ -1318,6 +1347,13 @@ static void menuActivate(int dir) {
     case MI_SMOOTH: if(!locked) setSmooth(!app.smooth); break;
     case MI_HIGHFPS: if(app.highFpsOk) setHighFps(!app.highFps); break;
     case MI_VSYNC: app.vsync = !app.vsync; saveSettings(); break;
+    case MI_FAST: {
+      int i = 0;
+      while(i < FAST_SPEED_COUNT - 1 && kFastSpeeds[i] != app.fastSpeed) i++;
+      app.fastSpeed = kFastSpeeds[(i + (dir < 0 ? FAST_SPEED_COUNT - 1 : 1)) % FAST_SPEED_COUNT];
+      saveSettings();
+      break;
+    }
     case MI_GHOST: if(!locked) { app.ghost = !app.ghost; updateTitle(); } break;
     case MI_BEST: if(!locked && app.wideOk && app.gameId == TG_GAME_TOPGEAR) { app.bestTimes = !app.bestTimes; updateTitle(); } break;
     case MI_FUEL: if(!locked && app.wideOk) { app.infiniteFuel = !app.infiniteFuel; updateTitle(); } break;
@@ -1476,7 +1512,7 @@ static void drawMenu(void) {
       menuItemText(i, text, sizeof(text));
     } else if(menu.page == 4) {
       wheelItemText(i, text, sizeof(text));
-    } else if(i == 12) {
+    } else if(i == BUTTON_COUNT) {
       snprintf(text, sizeof(text), "Back");
     } else {
       char names[96];
@@ -1498,6 +1534,17 @@ static void drawMenu(void) {
   SDL_SetRenderScale(app.renderer, 1, 1);
 }
 
+// Fast forward is held: a FAST key or gamepad button.
+static bool fastHeld(void) {
+  if(menu.open) return false;
+  uint16_t b = app.keys[1] | app.keys[2];
+  for(int i = 0; i < bindingCount; i++) {
+    if(!bindings[i].pad || bindings[i].button != BTN_FAST) continue;
+    for(int p = 0; p < 2; p++) if(app.pads[p] && SDL_GetGamepadButton(app.pads[p], (SDL_GamepadButton) bindings[i].code)) b |= BTN_FAST;
+  }
+  return (b & BTN_FAST) != 0;
+}
+
 int main(int argc, char** argv) {
   SDL_SetAppMetadata("Top Gear", "0.1", "topgear-pc");
   if(!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) {
@@ -1508,6 +1555,7 @@ int main(int argc, char** argv) {
   // Remembered options first; the command line can turn more on.
   app.aspect = ASPECT_4_3;
   app.vsync = true;
+  app.fastSpeed = 4;
   // Portable: kept next to topgear.exe (see paths.h).
   if(tg_data_dir()[0]) {
     tg_data_path(app.settingsPath, sizeof(app.settingsPath), "settings.txt");
@@ -1729,7 +1777,25 @@ int main(int argc, char** argv) {
     }
     if(now - next > (Uint64) (FRAME_NS * 8) && now > next) next = now;  // resync after a stall
     bool highFps = app.highFps && app.highFpsOk;
-    if(highFps) {
+    if(fastHeld()) {
+      // Fast forward: each frame of time runs several frames of the game; the sound of the
+      // last of them is played, at its own pitch (so it skips rather than squeaks).
+      // Pictures are those of whole frames (no in-between pictures).
+      if(now >= next) {
+        for(int k = 0; k < 4 && now >= next; k++) {
+          sampleAcc += AUDIO_RATE * FRAME_NS / 1e9;
+          int samples = (int) sampleAcc;
+          sampleAcc -= samples;
+          for(int f = 1; f < app.fastSpeed; f++) runFrame(-1);
+          runFrame(samples);
+          next += (Uint64) FRAME_NS;
+          now = SDL_GetTicksNS();
+        }
+        present();
+      } else {
+        SDL_DelayPrecise(next - now);
+      }
+    } else if(highFps) {
       // A picture every refresh of the display (with vsync), or as fast as they can be drawn.
       // Every frame due runs, so the game keeps its pace when pictures take longer than a
       // frame to draw.

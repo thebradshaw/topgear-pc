@@ -72,6 +72,7 @@ The first gamepad is player 1 and the second is player 2 (the options menu can s
 | F3 | Integer scaling |
 | F4 | Display filter: sharp pixels, sharp-bilinear (smooth edges without uneven pixels) or scanlines (also `--filter sharp-bilinear` or `--filter scanlines`) |
 | F5 | Reset |
+| Backspace (hold), or a gamepad's right stick click | Fast forward: the game runs 4 times as fast while held, sound included (it skips rather than going high-pitched). The speed (2x, 3x, 4x, 6x or 8x) is in the options menu (Tab); the key and button can be changed there too, or in `controls.txt` (`FAST key ...`, `FAST pad ...`). Recordings and replays are unaffected |
 | F6 | Smooth motion: the race updates every frame instead of every third (every second frame in Top Gear 3000, whose own code can't go faster) (off by default; also `--smooth`) |
 | Shift+F6 | High frame rate: on a 120 Hz or faster display, extra pictures are drawn between the game's frames, so the road, cars and roadside objects move smoothly at the display's rate (the game itself still runs at 60 frames a second). Turns on smooth motion too. With VSync on it draws one picture per refresh; with VSync off, as many as it can. Top Gear only (off by default; also `--high-fps`) |
 | F8 | Controller rumble when your car hits something and when nitro fires (off by default; also `--rumble`) |
