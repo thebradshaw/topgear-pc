@@ -7,6 +7,7 @@
   &nbsp;
   <a href="https://github.com/thebradshaw/topgear-pc/releases/latest/download/topgear-pc-linux-x64.tar.gz"><img alt="Download for Linux (experimental)" src="https://img.shields.io/badge/Download-Linux%20(experimental)-555555?style=for-the-badge&logo=linux&logoColor=white" height="44"></a>
 </p>
+<p align="center"><a href="https://quiverlauncher.com/apps/top-gear-top-gear-for-windows"><img alt="Top Gear PC is available on Quiver Launcher" src="docs/quiver-launcher.png" height="56"></a></p>
 <p align="center"><a href="https://github.com/thebradshaw/topgear-pc/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/thebradshaw/topgear-pc?label=latest%20release&style=flat-square"></a></p>
 
 <p align="center"><img alt="Widescreen with the full-screen 1-player view, on the starting grid" src="docs/screenshots/grid-widescreen.png" width="820"></p>
