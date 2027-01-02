@@ -1031,6 +1031,7 @@ static void MenuFromTitle(TgRegs* r) {
 }
 
 static int MenuEndScreen(TgRegs* r, uint16_t kind);
+uint8_t tg_port_reached[3];  // for the auto-save: see port.h
 
 // $0F:83D7: after a race: the results and the championship standings, then the next
 // race's preview, or the end screen when a player failed to qualify or a country is
@@ -1187,6 +1188,8 @@ static int MenuEndScreen(TgRegs* r, uint16_t kind) {
   r->a = ram16(CarTypeIndex) & 0x001C;
   if(r->a != 0) {
     // The password for the country reached.
+    uint16_t level = ram16(0x1F10), country = (uint16_t) (r->a >> 2);
+    if(level < 3 && country > tg_port_reached[level]) tg_port_reached[level] = (uint8_t) country;
     uint16_t offset = (uint16_t) ((r->a - 4) << 1);
     offset = (uint16_t) (offset + 0x38 * ram16(0x1F10));
     for(int k = 0; k < 8; k += 2) ram16_set((uint16_t) (0x68 + k), rom16(0x0DC513 + (uint32_t) (offset + k)));

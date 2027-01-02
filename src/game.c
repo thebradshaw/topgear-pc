@@ -30,6 +30,7 @@ TgGame* tg_game_create(const TgRom* rom) {
   memcpy(game->rom, rom->data, rom->size);
   tg_rom_size = (uint32_t) rom->size;
   tg_port_select_game(rom->game);
+  memset(tg_port_reached, 0, sizeof tg_port_reached);
   game->tg2 = rom->game == TG_GAME_TOPGEAR2;
   game->snes->ppu->hudStay = game->tg2;
   bool tg3 = rom->game == TG_GAME_TOPGEAR3000;
