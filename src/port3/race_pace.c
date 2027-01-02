@@ -81,3 +81,28 @@ void Tg3TopViewWait2P(TgRegs* r) {
   tg_port_set_bank(k);
   tg_port_leave((uint32_t) k << 16 | 0x8C3F);
 }
+
+// The pause loops: between looks at the pads each pass waits for one more frame (LDA #$0001,
+// JSR $841E). No picture is built meanwhile and the race's last one stays, so these are race
+// frames too: without that, a wider picture went back to 4:3 for as long as the pause lasted.
+static void paused(TgRegs* r, uint16_t resume) {
+  uint16_t until = (uint16_t) (ram16(0x0024) + 1);
+  while(ram16(0x0024) != until) {
+    if(tg_port_wide_margin || tg_port_interp || tg_port_tall_road) tg_port_race_frame |= tg3_race_flags;
+    tg_port_wait();
+  }
+  r->a = until;
+  r->n = false;
+  r->z = r->c = true;  // CMP $0024
+  uint8_t k = tg_port_set_bank(0);
+  tg_port_set_bank(k);
+  tg_port_leave((uint32_t) k << 16 | resume);
+}
+
+// $02:8894, while it says PAUSED, and $02:88CD, while it says L+R TO QUIT.
+void Tg3PausedWait(TgRegs* r) { paused(r, 0x889A); }
+void Tg3PausedQuitWait(TgRegs* r) { paused(r, 0x88D3); }
+
+// $02:8EA9 and $02:8EF0: the same in the 2-player loop.
+void Tg3PausedWait2P(TgRegs* r) { paused(r, 0x8EAF); }
+void Tg3PausedQuitWait2P(TgRegs* r) { paused(r, 0x8EF6); }
