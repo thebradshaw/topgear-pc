@@ -78,7 +78,7 @@
 #define RIVAL_SPEED_X 184   // ... and this column (its bar is above and left of it) ...
 #define RIVAL_SPEED_TOP 3   // ... goes to this row of the rival's quarter
 #define HUD_LEFT ppu->hudLeft    // widescreen: parts of the HUD centred left of this move left ...
-#define HUD_RIGHT ppu->hudRight  // ... and from this one on, right (64 and 160; Top Gear 3000 100, 152)
+#define HUD_RIGHT ppu->hudRight  // ... and from this one on, right (64 and 160; Top Gear 3000 90, 152)
 #define HUD_NEAR 8       // a small part this close under or over a side part, within its width, goes with it
 #define HUD_GAP 6        // HUD pixels this close together are one part (a word, the map)
 #define HUD_PARTS 4096

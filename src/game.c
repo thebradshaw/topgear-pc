@@ -36,7 +36,7 @@ TgGame* tg_game_create(const TgRom* rom) {
   game->snes->ppu->hudLayer = tg3 ? 2 : 0;  // Top Gear 3000's HUD is on BG3
   game->snes->ppu->winEdge = tg3 ? 1 : 0;   // and it borders the screen with its windows
   game->snes->ppu->objGroundOrder = tg3;    // its objects carry their place in the list
-  game->snes->ppu->hudLeft = tg3 ? 100 : 64;
+  game->snes->ppu->hudLeft = tg3 ? 90 : 64;
   game->snes->ppu->hudRight = tg3 ? 152 : 160;
   game->tg3 = tg3;
   if(!snes_loadRom(game->snes, rom->data, (int) rom->size)) {
