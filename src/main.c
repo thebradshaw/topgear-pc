@@ -993,6 +993,9 @@ static void runFrame(int samples) {
     tg_game_progress(app.game, open);
     bool more = false;
     for(int i = 0; i < 3; i++) {
+      // A country just won counts once its password is on screen: the game itself only
+      // opens it ($1F0A) after the first race there.
+      if(tg_port_reached[i] > open[i]) open[i] = tg_port_reached[i];
       if(open[i] > app.saved[i]) {
         app.saved[i] = open[i];
         more = true;

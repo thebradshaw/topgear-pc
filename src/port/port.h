@@ -269,6 +269,10 @@ extern uint16_t tg_port_best[TG_BEST_COURSES];
 extern bool tg_port_best_changed;  // set when a new best time is noted
 void tg_port_best_note(uint16_t course, uint16_t time);
 uint16_t tg_port_best_time(uint16_t course);  // the best of the noted times and the ghost race's
+// Top Gear auto-save: the highest country whose password the game has given, at each skill
+// level. The game itself only counts a country as open ($1F0A) once a race has been run
+// there, so whoever stopped right after winning the one before would lose it (issue #62).
+extern uint8_t tg_port_reached[3];
 // Top Gear 2 auto-save (an enhancement, off by default): each country's password is kept
 // (menu_flow.c), and the password screen starts with the last one filled in.
 #define TG2_PASSWORD_LETTERS 22
